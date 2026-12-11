@@ -285,8 +285,10 @@ impl Chip {
         let mut retries = 0;
         let (mut s, identity, flash_block, revision) = loop {
             let mut s = Session::open(path, p)?;
-            // 仅「首次连机」允许 USB-JTAG 进下载复位；写失败重连带 expected 时禁止再抖线。
-            s.usb_jtag_enter = expected.is_none() && pinned.is_none();
+            // 板型/PID 识别片上 USB；仅首次连机允许进下载复位。
+            s.on_chip_usb =
+                s.usb == (0x303a, 0x1001) || p.id == "esp-idf/xiao-s3-147" || s.on_chip_usb;
+            s.usb_jtag_enter = expected.is_none() && pinned.is_none() && s.on_chip_usb;
             s.sync()?;
             let chip = Silicon::for_name(&p.chip)?;
             s.qualify(chip)?;
@@ -340,14 +342,15 @@ impl Chip {
                 Err(e) => return Err(e.context("upload RAM stub")),
             }
         };
-        // 片上 USB Serial/JTAG（303A:1001，如 XIAO 1.47 / D1001）：Web Serial 上
-        // 921600 易写到中途 transport.timeout；与 Hub D1001_FLASH_BAUD=115200 对齐。
-        let baud = if s.usb == (0x303a, 0x1001) && baud > 115200 {
+        // 片上 USB Serial/JTAG（303A:1001）或已知板型（xiao-s3-147）：
+        // Web Serial 上 921600 易写到中途 timeout / invalid_response。
+        let on_chip_usb = s.usb == (0x303a, 0x1001) || p.id == "esp-idf/xiao-s3-147";
+        let baud = if on_chip_usb && baud > 115200 {
             crate::diagnostics::info(
                 "connect",
                 "connect.usb_jtag_baud_cap",
                 None,
-                format_args!("USB Serial/JTAG: cap flash baud {baud} → 115200"),
+                format_args!("on-chip USB / {}: cap flash baud {baud} → 115200", p.id),
             );
             115200
         } else {

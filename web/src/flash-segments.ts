@@ -70,9 +70,11 @@ export async function flashSegments(
   const portInfo = typeof port.getInfo === 'function' ? port.getInfo() : undefined;
   const usbJtag =
     Number(portInfo?.usbVendorId) === 0x303a && Number(portInfo?.usbProductId) === 0x1001;
-  // 片上 USB-JTAG：忽略调用方 921600，清单波特固定 115200（与 connect 限速一致）
+  // XIAO 1.47 / 片上 USB-JTAG：忽略 Hub 仍可能传入的 921600
+  const onChipUsb =
+    usbJtag || request.target === 'esp-idf/xiao-s3-147';
   const baud = (
-    usbJtag ? 115200 : (request.baud ?? profile.defaultBaud)
+    onChipUsb ? 115200 : (request.baud ?? profile.defaultBaud)
   ) as ProgrammingBaud;
   const prepared: {manifest: Manifest; data: Uint8Array}[] = [];
   let totalBytes = 0;
@@ -134,7 +136,7 @@ export async function flashSegments(
   // 片上 USB-JTAG：默认写完不 hard_reset（避免 USB 掉线，交给 Hub 写 token/复位）；
   // 其它桥接默认复位。调用方可显式传 afterReset 覆盖。
   const afterReset =
-    request.afterReset !== undefined ? request.afterReset : !usbJtag;
+    request.afterReset !== undefined ? request.afterReset : !onChipUsb;
   const core = await flashSegmentsCore(
     port,
     {segments: layout, afterReset, writeBlockBytes: opts.writeBlockBytes},

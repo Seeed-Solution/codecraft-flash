@@ -38,8 +38,10 @@ pub(crate) struct Session {
     pub(crate) stub: bool,
     pub(crate) silicon_id: u16,
     pub(crate) conservative: bool,
-    /// 仅首次进下载时对 303A:1001 打一次 UsbJtagSerialReset；写中重连必须为 false。
+    /// 仅首次进下载时打一次 UsbJtagSerialReset；写中重连必须为 false。
     pub(crate) usb_jtag_enter: bool,
+    /// 片上 USB 路径（PID 1001 或 xiao-s3-147 等板型）；会话内保持，避免 getInfo 丢 PID。
+    pub(crate) on_chip_usb: bool,
     buffer: [u8; 4096],
     pos: usize,
     end: usize,
@@ -57,6 +59,7 @@ impl Session {
             silicon_id: 0,
             conservative: false,
             usb_jtag_enter: false,
+            on_chip_usb: usb == (0x303a, 0x1001) || profile.id == "esp-idf/xiao-s3-147",
             buffer: [0; 4096],
             pos: 0,
             end: 0,
@@ -202,20 +205,22 @@ impl Session {
         // - 首次进下载：最多打一轮 UsbJtagSerialReset（对齐 esptool），再 SYNC。
         // - 写中重连 / 多段同会话：usb_jtag_enter=false，只 SYNC（no-reset），
         //   禁止再抖线，否则 USB_UART_CHIP_RESET → invalid_response / timeout。
-        let usb_serial_jtag = self.usb == (0x303a, 0x1001);
-        let (outer, sync_ms) = if usb_serial_jtag {
+        let (outer, sync_ms) = if self.on_chip_usb {
             (8usize, 500u64)
         } else {
             (5usize, 400u64)
         };
         for attempt in 0..outer {
-            if usb_serial_jtag {
+            if self.on_chip_usb {
                 if self.usb_jtag_enter && attempt == 0 {
                     // esptool-js UsbJtagSerialReset
                     self.signals(false, false, 100)?;
                     self.signals(true, false, 100)?;
                     self.signals(false, true, 100)?;
                     self.signals(false, false, 100)?;
+                    // 丢掉 ROM 启动垃圾，否则下一条 SYNC 易 protocol.invalid_response
+                    sleep(Duration::from_millis(200));
+                    self.pos = self.end;
                     self.usb_jtag_enter = false;
                 }
             } else {
