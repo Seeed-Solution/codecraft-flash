@@ -11,11 +11,21 @@ export class BrowserLink {
    this.drainWrites=drain && info.usbVendorId===0x1a86 && info.usbProductId===0x55d2;
  }
  async close(){
-   if(!this.opened)return;
+   // 即使本会话未标记 opened，也要释放 leave-open / 上次失败留下的流，否则再次 open 必失败
    try{if(this.reader){try{await this.reader.cancel();}finally{this.reader.releaseLock();}}}
-   finally{this.reader=undefined;this.pending=undefined;await this.port.close();this.opened=false;}
+   catch{/* */}
+   this.reader=undefined;this.pending=undefined;
+   if(this.port.readable||this.port.writable||this.opened){
+     try{await this.port.close();}catch{/* already closed */}
+   }
+   this.opened=false;
  }
  async open(rate:number){
+   // Hub 可能已打开口或流锁定：先关再开，避免 transport.open_failed
+   if(this.opened||this.port.readable||this.port.writable){
+     await this.close();
+     await new Promise(r=>setTimeout(r,80));
+   }
    await this.port.open({baudRate:rate,bufferSize:65536});this.opened=true;this.rate=rate;
    this.reader=this.port.readable!.getReader();
  }
