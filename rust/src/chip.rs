@@ -285,6 +285,8 @@ impl Chip {
         let mut retries = 0;
         let (mut s, identity, flash_block, revision) = loop {
             let mut s = Session::open(path, p)?;
+            // 仅「首次连机」允许 USB-JTAG 进下载复位；写失败重连带 expected 时禁止再抖线。
+            s.usb_jtag_enter = expected.is_none() && pinned.is_none();
             s.sync()?;
             let chip = Silicon::for_name(&p.chip)?;
             s.qualify(chip)?;

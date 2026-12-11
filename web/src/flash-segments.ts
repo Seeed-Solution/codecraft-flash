@@ -67,7 +67,13 @@ export async function flashSegments(
   const profile = espProfile(request.target);
   // 先解析 variant 再拼段：Indicator Muse 等必须写入每段 manifest，否则 WASM/buildPlan 仍会拒。
   const variant = resolveBoardVariant(profile, request.variant);
-  const baud = (request.baud ?? profile.defaultBaud) as ProgrammingBaud;
+  const portInfo = typeof port.getInfo === 'function' ? port.getInfo() : undefined;
+  const usbJtag =
+    Number(portInfo?.usbVendorId) === 0x303a && Number(portInfo?.usbProductId) === 0x1001;
+  // 片上 USB-JTAG：忽略调用方 921600，清单波特固定 115200（与 connect 限速一致）
+  const baud = (
+    usbJtag ? 115200 : (request.baud ?? profile.defaultBaud)
+  ) as ProgrammingBaud;
   const prepared: {manifest: Manifest; data: Uint8Array}[] = [];
   let totalBytes = 0;
   for (const [i, seg] of request.segments.entries()) {
@@ -127,9 +133,6 @@ export async function flashSegments(
 
   // 片上 USB-JTAG：默认写完不 hard_reset（避免 USB 掉线，交给 Hub 写 token/复位）；
   // 其它桥接默认复位。调用方可显式传 afterReset 覆盖。
-  const info = typeof port.getInfo === 'function' ? port.getInfo() : undefined;
-  const usbJtag =
-    Number(info?.usbVendorId) === 0x303a && Number(info?.usbProductId) === 0x1001;
   const afterReset =
     request.afterReset !== undefined ? request.afterReset : !usbJtag;
   const core = await flashSegmentsCore(

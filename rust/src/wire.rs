@@ -38,6 +38,8 @@ pub(crate) struct Session {
     pub(crate) stub: bool,
     pub(crate) silicon_id: u16,
     pub(crate) conservative: bool,
+    /// 仅首次进下载时对 303A:1001 打一次 UsbJtagSerialReset；写中重连必须为 false。
+    pub(crate) usb_jtag_enter: bool,
     buffer: [u8; 4096],
     pos: usize,
     end: usize,
@@ -54,6 +56,7 @@ impl Session {
             stub: false,
             silicon_id: 0,
             conservative: false,
+            usb_jtag_enter: false,
             buffer: [0; 4096],
             pos: 0,
             end: 0,
@@ -196,18 +199,26 @@ impl Session {
         sync.extend([0x55; 32]);
         let mut last = anyhow!("sync failed");
         // 303A:1001（USB Serial/JTAG，如 XIAO 1.47 / D1001）：
-        // 多段 flashSegments 若在 sync 里抖 UsbJtagSerialReset，会 USB_UART_CHIP_RESET，
-        // TRACE 刷出 ESP-ROM 文本 → Read invalid data → transport.timeout。
-        // 进下载交给调用方一次 usb_reset（esptool）或用户手动 Boot；此处只发 SYNC
-        // （等价 --before no-reset），与 D1001 现场策略一致。
+        // - 首次进下载：最多打一轮 UsbJtagSerialReset（对齐 esptool），再 SYNC。
+        // - 写中重连 / 多段同会话：usb_jtag_enter=false，只 SYNC（no-reset），
+        //   禁止再抖线，否则 USB_UART_CHIP_RESET → invalid_response / timeout。
         let usb_serial_jtag = self.usb == (0x303a, 0x1001);
         let (outer, sync_ms) = if usb_serial_jtag {
             (8usize, 500u64)
         } else {
             (5usize, 400u64)
         };
-        for _ in 0..outer {
-            if !usb_serial_jtag {
+        for attempt in 0..outer {
+            if usb_serial_jtag {
+                if self.usb_jtag_enter && attempt == 0 {
+                    // esptool-js UsbJtagSerialReset
+                    self.signals(false, false, 100)?;
+                    self.signals(true, false, 100)?;
+                    self.signals(false, true, 100)?;
+                    self.signals(false, false, 100)?;
+                    self.usb_jtag_enter = false;
+                }
+            } else {
                 self.signals(false, true, 100)?;
                 self.signals(true, false, 50)?;
                 self.signals(false, false, 0)?;
