@@ -2,7 +2,7 @@ import {
   inspectArduino,
   requestArduinoPort,
   flashArduino
-} from '@sensecraft/codecraft-flash';
+} from '@seeed-studio/codecraft-flash';
 const el = (id) => document.getElementById(id);
 let image, controller, resume;
 function controls() {
