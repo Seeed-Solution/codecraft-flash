@@ -33,7 +33,7 @@ On the 12,482,033-byte Watcher image at 3 Mbaud, median full-flash time across t
 The Go SDK includes native cores for macOS and Linux on arm64 and amd64. Native flashing requires cgo and a C compiler. Linux also needs the libudev development files. Install the TypeScript package from the public npm registry.
 
 ```sh
-go get github.com/Seeed-Solution/codecraft-flash/go@v0.3.3
+go get github.com/Seeed-Solution/codecraft-flash/go@v0.3.4
 npm install @seeed-studio/codecraft-flash
 ```
 

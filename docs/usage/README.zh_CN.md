@@ -120,11 +120,11 @@ async function program(deployment: unknown, file: File) {
 
 ## 接入 Go
 
-安装 `Seeed-Solution` 下的 Go 模块 v0.3.3。macOS 和 Linux 的 arm64、amd64 原生静态库已随模块提供。启用 cgo 并安装 C 编译器。Debian/Ubuntu 还需要 `libudev-dev`。
+安装 `Seeed-Solution` 下的 Go 模块 v0.3.4。macOS 和 Linux 的 arm64、amd64 原生静态库已随模块提供。启用 cgo 并安装 C 编译器。Debian/Ubuntu 还需要 `libudev-dev`。
 
 ```sh
-go get github.com/Seeed-Solution/codecraft-flash/go@v0.3.3
-go install github.com/Seeed-Solution/codecraft-flash/go/cmd/codecraft-flash@v0.3.3
+go get github.com/Seeed-Solution/codecraft-flash/go@v0.3.4
+go install github.com/Seeed-Solution/codecraft-flash/go/cmd/codecraft-flash@v0.3.4
 ```
 
 ```go

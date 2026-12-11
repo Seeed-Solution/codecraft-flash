@@ -305,11 +305,11 @@ dependencies = [
 
 [[package]]
 name = "mcu-browser-port"
-version = "0.3.3"
+version = "0.3.4"
 
 [[package]]
 name = "mcu-esptool"
-version = "0.3.3"
+version = "0.3.4"
 dependencies = [
  "anyhow",
  "base64",
@@ -328,7 +328,7 @@ dependencies = [
 
 [[package]]
 name = "mcu-flash-core"
-version = "0.3.3"
+version = "0.3.4"
 dependencies = [
  "mcu-esptool",
  "serde_json",

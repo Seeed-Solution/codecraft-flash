@@ -120,11 +120,11 @@ async function program(deployment: unknown, file: File) {
 
 ## Integrate Go
 
-Install v0.3.3 from the `Seeed-Solution` module. It includes native archives for macOS and Linux on arm64 and amd64. Enable cgo and install a C compiler. On Debian or Ubuntu, install `libudev-dev`.
+Install v0.3.4 from the `Seeed-Solution` module. It includes native archives for macOS and Linux on arm64 and amd64. Enable cgo and install a C compiler. On Debian or Ubuntu, install `libudev-dev`.
 
 ```sh
-go get github.com/Seeed-Solution/codecraft-flash/go@v0.3.3
-go install github.com/Seeed-Solution/codecraft-flash/go/cmd/codecraft-flash@v0.3.3
+go get github.com/Seeed-Solution/codecraft-flash/go@v0.3.4
+go install github.com/Seeed-Solution/codecraft-flash/go/cmd/codecraft-flash@v0.3.4
 ```
 
 ```go
