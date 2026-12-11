@@ -20,24 +20,33 @@ export class BrowserLink {
    this.opened=false;
  }
  async open(rate:number){
-   // Chrome：口已打开时再 open() → Failed to open serial port。已打开则接管流，禁止二次 open。
+   // Chrome：口已打开时再 open() → Failed to open serial port。已打开则接管流。
    if(this.port.readable&&this.port.writable){
      await this.attachReader(rate);
      return;
    }
    if(this.opened||this.port.readable||this.port.writable){
      await this.close();
-     // 片上 USB-JTAG 关口后需短暂恢复，立刻 open 易 Failed to open
+     // 片上 USB-JTAG 关口后需短暂恢复
      await new Promise(r=>setTimeout(r,400));
    }
    try{
-     await this.port.open({baudRate:rate,bufferSize:65536});
+     // 不传 bufferSize，与 esptool-js 一致，避免部分 Chrome 拒开
+     await this.port.open({baudRate:rate});
    }catch(first){
-     // 仍失败：再关一次并拉长间隔后重试一次（专治 open_failed）
+     // open 报失败但口其实已开：改为接管（Chrome 对 already-open 文案不稳定）
+     if(this.port.readable&&this.port.writable){
+       await this.attachReader(rate);
+       return;
+     }
      await this.close();
      await new Promise(r=>setTimeout(r,500));
+     if(this.port.readable&&this.port.writable){
+       await this.attachReader(rate);
+       return;
+     }
      try{
-       await this.port.open({baudRate:rate,bufferSize:65536});
+       await this.port.open({baudRate:rate});
      }catch{
        throw first;
      }
