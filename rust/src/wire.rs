@@ -195,9 +195,11 @@ impl Session {
         let mut sync = vec![7, 7, 18, 32];
         sync.extend([0x55; 32]);
         let mut last = anyhow!("sync failed");
-        // 303A:1001（USB Serial/JTAG，如 D1001）：进下载靠 CHIP_PU 上升沿采 GPIO35，
-        // DTR/RTS 脉冲不会拉 RESETn；再打 usb_reset 只会空耗并 transport.timeout。
-        // 约定用户先按住 K3 再点 K2；此处只发 SYNC（等价 --before no-reset）。
+        // 303A:1001（USB Serial/JTAG，如 XIAO 1.47 / D1001）：
+        // 多段 flashSegments 若在 sync 里抖 UsbJtagSerialReset，会 USB_UART_CHIP_RESET，
+        // TRACE 刷出 ESP-ROM 文本 → Read invalid data → transport.timeout。
+        // 进下载交给调用方一次 usb_reset（esptool）或用户手动 Boot；此处只发 SYNC
+        // （等价 --before no-reset），与 D1001 现场策略一致。
         let usb_serial_jtag = self.usb == (0x303a, 0x1001);
         let (outer, sync_ms) = if usb_serial_jtag {
             (8usize, 500u64)

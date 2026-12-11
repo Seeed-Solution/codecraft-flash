@@ -338,6 +338,19 @@ impl Chip {
                 Err(e) => return Err(e.context("upload RAM stub")),
             }
         };
+        // 片上 USB Serial/JTAG（303A:1001，如 XIAO 1.47 / D1001）：Web Serial 上
+        // 921600 易写到中途 transport.timeout；与 Hub D1001_FLASH_BAUD=115200 对齐。
+        let baud = if s.usb == (0x303a, 0x1001) && baud > 115200 {
+            crate::diagnostics::info(
+                "connect",
+                "connect.usb_jtag_baud_cap",
+                None,
+                format_args!("USB Serial/JTAG: cap flash baud {baud} → 115200"),
+            );
+            115200
+        } else {
+            baud
+        };
         if baud != s.baud {
             s.ack(0x0f, &words(&[baud, s.baud]), 0)?;
             s.port.set_baud_rate(baud)?;
