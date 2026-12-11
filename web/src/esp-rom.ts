@@ -19,7 +19,16 @@ export interface FlashProgress {
     /** Cumulative connection, write and readback retries in this operation. */
     retries: number;
 }
-export interface FlashOptions{signal?:AbortSignal;onLog?:(event:FlashLogEvent)=>void;onProgress?:(e:FlashProgress)=>void;readback?:boolean;workerURL?:URL;writeBlockBytes?:number}
+export interface FlashOptions{
+  signal?:AbortSignal;
+  onLog?:(event:FlashLogEvent)=>void;
+  onProgress?:(e:FlashProgress)=>void;
+  readback?:boolean;
+  workerURL?:URL;
+  writeBlockBytes?:number;
+  /** 写完是否 hard_reset；默认 true。多段同会话由 flashSegments 控制。 */
+  afterReset?:boolean;
+}
 export type FlashResult=ReturnType<typeof buildPlan>&{status:'verified';chip:string;backend:string;operation:'flash'|'verify';programmedBytes:number;skippedBytes:number;preservedBytes:number;compareMs:number;skippedRanges:{offset:number;length:number;md5:string}[];connectionRetries:number;frameRetries:number;rangeReplays:number;digests:{offset:number;length:number;md5:string}[];
  compressedBytes:number;retries:number;connectMs:number;writeMs:number;verifyMs:number;elapsedMs:number;readbackBytes:number;readbackMs:number;readbackRetries:number;readbackBauds?:number[];readbackBlockBytes?:number[];capacityBytes:number;effectiveBlockBytes:number};
 export function flash(port:SerialPort,manifest:Manifest,input:Uint8Array,opts:FlashOptions={}):Promise<FlashResult>{
@@ -36,9 +45,63 @@ async function execute(port:SerialPort,manifest:Manifest,input:Uint8Array,opts:F
    const plan = buildPlan(normalized);
    if(input.length!==plan.sizeBytes)throw hostFailure('image.size_mismatch','prepare','Image size mismatch');
    if(!matchesPort(espProfile(plan.target),port))throw hostFailure('transport.bridge_mismatch','connect','Serial bridge mismatch');
-   const request={op,port:'web-serial',manifest:normalized,readback:!!opts.readback,writeBlockBytes:opts.writeBlockBytes};
+   const request={
+     op,
+     port:'web-serial',
+     manifest:normalized,
+     readback:!!opts.readback,
+     writeBlockBytes:opts.writeBlockBytes,
+     afterReset:opts.afterReset!==false,
+   };
    return runCore<FlashResult>(port, request, input, opts, emit);
  });
+}
+
+/** 多段同会话 WASM 回执（results 为每段 receipt）。 */
+export type FlashSegmentsCoreResult = {
+  status:'verified';
+  chip:string;
+  backend:string;
+  results:FlashResult[];
+  elapsedMs:number;
+  segmentCount:number;
+};
+
+/**
+ * 一次 WASM 会话写多段（连接一次、段间不复位）。
+ * `image` 为各段 data 按序拼接；`segments` 给出每段在拼接缓冲中的 offset/length + manifest。
+ */
+export function flashSegmentsCore(
+  port:SerialPort,
+  request:{
+    segments:{manifest:Manifest;offset:number;length:number}[];
+    afterReset?:boolean;
+    writeBlockBytes?:number;
+  },
+  image:Uint8Array,
+  opts:FlashOptions={},
+):Promise<FlashSegmentsCoreResult>{
+  return withOperationLog('flash',opts.onLog,opts.signal,async emit=>{
+    if(!request.segments?.length){
+      throw hostFailure('manifest.invalid','prepare','flashSegmentsCore requires segments');
+    }
+    const first=withResolvedVariant(request.segments[0].manifest);
+    if(!matchesPort(espProfile(first.target),port)){
+      throw hostFailure('transport.bridge_mismatch','connect','Serial bridge mismatch');
+    }
+    const payload={
+      op:'flashSegments',
+      port:'web-serial',
+      afterReset:request.afterReset!==false,
+      writeBlockBytes:request.writeBlockBytes??opts.writeBlockBytes,
+      segments:request.segments.map(s=>({
+        manifest:withResolvedVariant(s.manifest),
+        offset:s.offset,
+        length:s.length,
+      })),
+    };
+    return runCore<FlashSegmentsCoreResult>(port, payload, image, opts, emit);
+  });
 }
 export async function runCore<T>(port:SerialPort|undefined,request:Record<string,unknown>,input:Uint8Array,opts:FlashOptions={},emit?:(event:Diagnostic)=>void):Promise<T>{
  const operation=request.op;

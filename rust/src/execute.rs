@@ -6,7 +6,7 @@ use crate::{
     plan::{profile, Plan},
     wire::words,
 };
-use anyhow::{Context, Result};
+use anyhow::{ensure, Context, Result};
 use md5::{Digest, Md5};
 use serde::Serialize;
 use std::{
@@ -165,6 +165,7 @@ pub fn run(
         readback,
         jobs,
         erase_padding,
+        true,
         start,
     )
 }
@@ -177,12 +178,246 @@ pub fn run_bytes(
     readback: bool,
     jobs: usize,
 ) -> Result<Outcome> {
+    run_bytes_with(plan, data, port, mode, readback, jobs, true)
+}
+
+/// 与 [`run_bytes`] 相同，可跳过写完后的 hard_reset（多段同会话的中间段用）。
+pub fn run_bytes_with(
+    plan: &Plan,
+    data: &[u8],
+    port: &str,
+    mode: Operation,
+    readback: bool,
+    jobs: usize,
+    after_reset: bool,
+) -> Result<Outcome> {
     let start = Instant::now();
     crate::diagnostics::stage("prepare", "Validate and prepare the firmware image");
     crate::monitor::begin(plan.write_bytes(), mode == Operation::Flash, readback)?;
     image::validate(data, plan)?;
-    execute_bytes(plan, data, port, mode, readback, jobs, false, start)
+    execute_bytes(
+        plan,
+        data,
+        port,
+        mode,
+        readback,
+        jobs,
+        false,
+        after_reset,
+        start,
+    )
 }
+
+/// Muse / 多段：同一串口会话顺序写入。只 connect 一次；段间不复位；最后按 after_reset 决定是否复位。
+/// 避免 USB Serial/JTAG（303A:1001）上每段重连触发 USB_UART_CHIP_RESET。
+pub fn run_bytes_segments(
+    items: &[(Plan, &[u8])],
+    port: &str,
+    after_reset: bool,
+    jobs: usize,
+) -> Result<Vec<Outcome>> {
+    ensure!(!items.is_empty(), error::INVALID_REQUEST.failure());
+    let start = Instant::now();
+    crate::diagnostics::stage("prepare", "Validate and prepare multi-segment firmware");
+    let total_write: usize = items.iter().map(|(p, _)| p.write_bytes()).sum();
+    crate::monitor::begin(total_write, true, false)?;
+    for (plan, data) in items {
+        image::validate(data, plan)?;
+    }
+    let first = &items[0].0;
+    let profile0 = profile(&first.target)?;
+    let at = Instant::now();
+    crate::diagnostics::stage(
+        "connect",
+        "Identify the chip and qualify the Flash capacity",
+    );
+    crate::monitor::stage("connect", 0)?;
+    let mut chip = Chip::connect(port, &profile0, first.baud, first.block_bytes, None)?;
+    let (identity, capacity, block) = (chip.identity, chip.capacity, chip.block);
+    crate::diagnostics::info(
+        "connect",
+        "device.identified",
+        None,
+        format_args!(
+            "{}, {capacity} flash bytes, {} baud, {block}-byte write blocks ({} segments)",
+            profile0.chip,
+            first.baud,
+            items.len()
+        ),
+    );
+    let mut connection_retries = chip.connection_retries;
+    let connect_ms = milliseconds(at);
+    let mut outcomes = Vec::with_capacity(items.len());
+    let mut write_done = 0usize;
+    let mut verify_done = 0usize;
+    for (seg_i, (plan, data)) in items.iter().enumerate() {
+        let p = profile(&plan.target)?;
+        ensure!(
+            p.id == profile0.id,
+            error::INVALID_REQUEST.failure()
+        );
+        if plan
+            .address
+            .checked_add(plan.size_bytes)
+            .is_none_or(|end| end > capacity)
+        {
+            return Err(error::INCOMPATIBLE
+                .failure()
+                .and_reset(chip.wire.reset())
+                .into());
+        }
+        // 同会话内若波特变化（少见），按段切换；USB-JTAG 已在 connect 限速。
+        if plan.baud != chip.wire.baud {
+            chip.wire
+                .ack(0x0f, &words(&[plan.baud, chip.wire.baud]), 0)?;
+            chip.wire.port.set_baud_rate(plan.baud)?;
+            chip.wire.baud = plan.baud;
+            sleep(Duration::from_millis(50));
+        }
+        let seg_start = Instant::now();
+        let prepare_at = Instant::now();
+        let chunks = image::prepare(data, plan, jobs)?;
+        let prepare_ms = milliseconds(prepare_at);
+        let write_at = Instant::now();
+        let (mut programmed, mut compressed, mut range_replays, mut frame_retries) =
+            (0usize, 0usize, 0usize, 0usize);
+        let mut conservative_session = false;
+        crate::diagnostics::stage(
+            "write",
+            "Program the selected Flash ranges",
+        );
+        if seg_i == 0 {
+            crate::monitor::stage("write", 0)?;
+        }
+        for chunk in chunks {
+            let mut budget = plan.max_retries;
+            chip.wire.conservative = conservative_session;
+            loop {
+                match write_chunk(&mut chip, &chunk, &mut budget, &mut frame_retries) {
+                    Ok(()) => break,
+                    Err(e) if budget == 0 || error::cancelled(&e) => {
+                        return Err(error::at(e, chunk.flash_offset))
+                    }
+                    Err(e) => {
+                        crate::diagnostics::retry(
+                            "write",
+                            "write.range_retry",
+                            Some(chunk.flash_offset),
+                            format_args!("Replay write interval: {e:#}"),
+                        );
+                        range_replays += 1;
+                        crate::monitor::retry()?;
+                        budget -= 1;
+                        conservative_session = true;
+                        drop(chip);
+                        sleep(Duration::from_millis(200));
+                        // 同会话重连：仍带 identity；sync 对 303A:1001 为 SYNC-only
+                        chip = Chip::connect(
+                            port,
+                            &p,
+                            plan.baud,
+                            plan.block_bytes,
+                            Some(identity),
+                        )
+                        .map_err(|err| error::at(err, chunk.flash_offset))?;
+                        connection_retries += chip.connection_retries;
+                        chip.wire.conservative = true;
+                    }
+                }
+            }
+            programmed += chunk.len;
+            compressed += chunk.compressed.len();
+            write_done += chunk.len;
+            crate::monitor::stage("write", write_done)?;
+        }
+        let write_ms = milliseconds(write_at);
+        let verify_at = Instant::now();
+        crate::diagnostics::stage("verify", "Compare device MD5 for the selected ranges");
+        if seg_i == 0 {
+            crate::monitor::stage("verify", 0)?;
+        }
+        let mut digests = Vec::new();
+        for r in &plan.ranges {
+            let flash_at = plan.address + r.offset;
+            let expected = Md5::digest(&data[r.offset..r.offset + r.length]);
+            let actual = device_md5(&mut chip, flash_at, r.length)?;
+            if actual[..] != expected[..] {
+                return Err(error::MD5.failure().at(flash_at).into());
+            }
+            let md5 = hex::encode(actual);
+            crate::diagnostics::info(
+                "verify",
+                "verify.md5_matched",
+                Some(flash_at),
+                format_args!("Device MD5 matched {md5} for {} bytes", r.length),
+            );
+            digests.push(RegionDigest {
+                offset: flash_at,
+                length: r.length,
+                md5,
+            });
+            verify_done += r.length;
+            crate::monitor::stage("verify", verify_done)?;
+        }
+        let verify_ms = milliseconds(verify_at);
+        outcomes.push(Outcome {
+            status: "verified",
+            operation: "flash",
+            sha256: plan.sha256.clone(),
+            baud: plan.baud,
+            capacity_bytes: capacity,
+            effective_block_bytes: block,
+            covered_bytes: programmed,
+            erased_only_bytes: 0,
+            skipped_bytes: 0,
+            preserved_bytes: 0,
+            skipped_ranges: Vec::new(),
+            compare_ms: 0.,
+            programmed_bytes: programmed,
+            compressed_bytes: compressed,
+            readback_bytes: 0,
+            write_retries: frame_retries + range_replays,
+            connection_retries,
+            frame_retries,
+            range_replays,
+            readback_retries: 0,
+            readback_bauds: Vec::new(),
+            readback_block_bytes: Vec::new(),
+            digests,
+            prepare_ms,
+            connect_ms: if seg_i == 0 { connect_ms } else { 0. },
+            write_ms,
+            verify_ms,
+            readback_ms: 0.,
+            reset_ms: 0.,
+            elapsed_ms: milliseconds(seg_start),
+        });
+        // 仅首段计入 connection_retries 汇总后清零增量，避免重复累加展示
+        connection_retries = 0;
+    }
+    let reset_at = Instant::now();
+    if after_reset {
+        crate::diagnostics::stage("reset", "Reset the device");
+        crate::monitor::stage("reset", 0)?;
+        chip.wire.reset().with_context(|| error::RESET.failure())?;
+    } else {
+        crate::diagnostics::info(
+            "reset",
+            "reset.skipped",
+            None,
+            format_args!("afterReset=false; leave device in flasher stub/download"),
+        );
+    }
+    crate::monitor::stage("done", 0)?;
+    let reset_ms = milliseconds(reset_at);
+    let elapsed_ms = milliseconds(start);
+    if let Some(last) = outcomes.last_mut() {
+        last.reset_ms = reset_ms;
+        last.elapsed_ms = elapsed_ms;
+    }
+    Ok(outcomes)
+}
+
 #[allow(clippy::too_many_arguments)]
 fn execute_bytes(
     plan: &Plan,
@@ -192,6 +427,7 @@ fn execute_bytes(
     readback: bool,
     jobs: usize,
     erase_padding: bool,
+    after_reset: bool,
     start: Instant,
 ) -> Result<Outcome> {
     let p = profile(&plan.target)?;
@@ -446,9 +682,18 @@ fn execute_bytes(
     }
     let readback_ms = if readback { milliseconds(at) } else { 0. };
     let at = Instant::now();
-    crate::diagnostics::stage("reset", "Reset the device");
-    crate::monitor::stage("reset", 0)?;
-    chip.wire.reset().with_context(|| error::RESET.failure())?;
+    if after_reset {
+        crate::diagnostics::stage("reset", "Reset the device");
+        crate::monitor::stage("reset", 0)?;
+        chip.wire.reset().with_context(|| error::RESET.failure())?;
+    } else {
+        crate::diagnostics::info(
+            "reset",
+            "reset.skipped",
+            None,
+            format_args!("afterReset=false; leave device in flasher stub/download"),
+        );
+    }
     crate::monitor::stage("done", 0)?;
     Ok(Outcome {
         status: "verified",
@@ -502,7 +747,7 @@ fn execute_bytes(
         write_ms,
         verify_ms,
         readback_ms,
-        reset_ms: milliseconds(at),
+        reset_ms: if after_reset { milliseconds(at) } else { 0. },
         elapsed_ms: milliseconds(start),
     })
 }
