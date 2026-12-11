@@ -213,14 +213,17 @@ impl Session {
         for attempt in 0..outer {
             if self.on_chip_usb {
                 if self.usb_jtag_enter && attempt == 0 {
-                    // esptool-js UsbJtagSerialReset
+                    // 必须与 esptool-js UsbJtagSerialReset 逐步一致（先前合并成 3 步会进不了下载）
+                    // setRTS(0); setDTR(0); sleep 100
                     self.signals(false, false, 100)?;
+                    // setDTR(1); setRTS(0); sleep 100
                     self.signals(true, false, 100)?;
+                    // setRTS(1); setDTR(0); setRTS(1); sleep 100 — 中间不能合成一次 setSignals
+                    self.signals(true, true, 0)?;
                     self.signals(false, true, 100)?;
-                    self.signals(false, false, 100)?;
-                    // 丢掉 ROM 启动垃圾，否则下一条 SYNC 易 protocol.invalid_response
-                    sleep(Duration::from_millis(200));
-                    self.pos = self.end;
+                    // setRTS(0); setDTR(0)
+                    self.signals(false, false, 0)?;
+                    self.drain_boot_noise(300);
                     self.usb_jtag_enter = false;
                 }
             } else {
@@ -229,7 +232,7 @@ impl Session {
                 self.signals(false, false, 0)?;
             }
             self.pos = self.end;
-            for _ in 0..3 {
+            for _ in 0..5 {
                 match self.cmd(8, &sync, 0, Duration::from_millis(sync_ms)) {
                     Ok(_) => return Ok(()),
                     Err(e) if error::cancelled(&e) => return Err(e),
@@ -238,6 +241,26 @@ impl Session {
             }
         }
         Err(last.context("ROM sync"))
+    }
+
+    /// 复位后丢掉 ROM 启动日志，避免 SYNC 读到 ASCII → invalid_response / timeout
+    fn drain_boot_noise(&mut self, ms: u64) {
+        let until = Instant::now() + Duration::from_millis(ms);
+        self.pos = self.end;
+        while Instant::now() < until {
+            match self.port.read(&mut self.buffer) {
+                Ok(n) if n > 0 => {
+                    self.pos = 0;
+                    self.end = 0;
+                }
+                Ok(_) => sleep(Duration::from_millis(10)),
+                Err(e) if matches!(e.kind(), ErrorKind::TimedOut | ErrorKind::Interrupted) => {
+                    sleep(Duration::from_millis(10))
+                }
+                Err(_) => break,
+            }
+        }
+        self.pos = self.end;
     }
 }
 /// The pinned v2.0.0 stub rejects a compressed DATA checksum before scheduling decompression.
