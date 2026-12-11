@@ -12,6 +12,7 @@ fn pair() -> (Session, serialport::TTYPort) {
             stub: true,
             silicon_id: 9,
             conservative: false,
+            usb_jtag_enter: false,
             buffer: [0; 4096],
             pos: 0,
             end: 0,
