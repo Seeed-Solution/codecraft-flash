@@ -11,22 +11,59 @@ export class BrowserLink {
    this.drainWrites=drain && info.usbVendorId===0x1a86 && info.usbProductId===0x55d2;
  }
  async close(){
-   // 即使本会话未标记 opened，也要释放 leave-open / 上次失败留下的流，否则再次 open 必失败
    try{if(this.reader){try{await this.reader.cancel();}finally{this.reader.releaseLock();}}}
    catch{/* */}
    this.reader=undefined;this.pending=undefined;
    if(this.port.readable||this.port.writable||this.opened){
-     try{await this.port.close();}catch{/* already closed */}
+     try{await this.port.close();}catch{/* already closed / locked */}
    }
    this.opened=false;
  }
  async open(rate:number){
-   // Hub 可能已打开口或流锁定：先关再开，避免 transport.open_failed
+   // Chrome：口已打开时再 open() → Failed to open serial port。已打开则接管流，禁止二次 open。
+   if(this.port.readable&&this.port.writable){
+     await this.attachReader(rate);
+     return;
+   }
    if(this.opened||this.port.readable||this.port.writable){
      await this.close();
-     await new Promise(r=>setTimeout(r,80));
+     // 片上 USB-JTAG 关口后需短暂恢复，立刻 open 易 Failed to open
+     await new Promise(r=>setTimeout(r,400));
    }
-   await this.port.open({baudRate:rate,bufferSize:65536});this.opened=true;this.rate=rate;
+   try{
+     await this.port.open({baudRate:rate,bufferSize:65536});
+   }catch(first){
+     // 仍失败：再关一次并拉长间隔后重试一次（专治 open_failed）
+     await this.close();
+     await new Promise(r=>setTimeout(r,500));
+     try{
+       await this.port.open({baudRate:rate,bufferSize:65536});
+     }catch{
+       throw first;
+     }
+   }
+   this.opened=true;this.rate=rate;
+   this.reader=this.port.readable!.getReader();
+ }
+ /** 口已处于 open 态时只挂 reader，可选改波特 */
+ private async attachReader(rate:number){
+   if(this.reader){
+     try{await this.reader.cancel();}catch{/* */}
+     try{this.reader.releaseLock();}catch{/* */}
+     this.reader=undefined;this.pending=undefined;
+   }
+   const t0=Date.now();
+   while(((this.port.readable?.locked)||(this.port.writable?.locked))&&Date.now()-t0<2000){
+     await new Promise(r=>setTimeout(r,50));
+   }
+   if(this.port.readable?.locked||this.port.writable?.locked){
+     throw new Error('Serial port streams are locked');
+   }
+   const p=this.port as SerialPort & {setBaudRate?:(baud:number)=>Promise<void>};
+   if(p.setBaudRate){
+     try{await p.setBaudRate(rate);}catch{/* 部分浏览器无此 API */}
+   }
+   this.opened=true;this.rate=rate;
    this.reader=this.port.readable!.getReader();
  }
  async dispatch(op:string,args:any[]):Promise<Uint8Array|undefined>{
