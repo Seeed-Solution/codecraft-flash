@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width,initial-scale=1">
+    <title>reCamera Pro 应用安装 · CodeCraft Flash</title>
+    <style>
+      :root {
+        color: #192c26;
+        background: #f4f6f2;
+        font: 16px/1.55 system-ui, sans-serif;
+      }
+      main { max-width: 48rem; margin: 5vh auto; padding: 0 1rem; }
+      a { color: #1d5340; }
+      h1 { font-size: clamp(1.8rem, 5vw, 2.6rem); line-height: 1.15; margin: 1.25rem 0 0.5rem; }
+      header p { margin: 0 0 1.5rem; max-width: 39rem; }
+      section { background: #fff; border: 1px solid #c6d0c8; border-radius: 8px; padding: 1.25rem; }
+      fieldset { padding: 0; margin: 0; border: 0; min-inline-size: 0; }
+      .files { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 17rem), 1fr)); gap: 1rem; }
+      label { display: block; font-weight: 600; }
+      input, button { font: inherit; }
+      input { margin-top: 0.4rem; max-width: 100%; }
+      button { border: 0; border-radius: 5px; background: #1d5340; color: white; padding: 0.6rem 1rem; }
+      button:enabled { cursor: pointer; }
+      button:disabled { opacity: 0.55; }
+      :focus-visible { outline: 2px solid #286f59; outline-offset: 3px; }
+      small { display: block; margin: 1rem 0; color: #42584e; }
+      progress { width: 100%; margin-top: 1rem; accent-color: #1d5340; }
+      #status { margin: 0.75rem 0 0; overflow-wrap: anywhere; }
+      #status[data-error] { color: #8f3427; }
+    </style>
+  </head>
+  <body>
+    <main>
+      <header>
+        <a href="./">返回 MCU 烧录台</a>
+        <h1>reCamera Pro 应用安装</h1>
+        <p>用 USB-C 数据线连接相机，选取已签名的应用。设备会校验签名并安装到 App Center。</p>
+      </header>
+      <section aria-label="签名应用">
+        <fieldset id="files">
+          <div class="files">
+            <label>应用包
+              <input id="package" type="file" accept=".tar.gz,application/gzip">
+            </label>
+            <label>对应签名
+              <input id="signature" type="file" accept=".sig">
+            </label>
+          </div>
+          <small>设备需要启用 USB ADB，并已信任签名者的公钥。升级运行中的应用可能会重启应用。</small>
+          <button id="install" type="button" disabled>选择设备并安装</button>
+        </fieldset>
+        <progress id="progress" aria-label="传输进度" value="0" max="1" hidden></progress>
+        <p id="status" role="status">选择应用包及其同名的 .sig 文件。</p>
+      </section>
+    </main>
+    <script type="module" src="./recamera.js"></script>
+  </body>
+</html>

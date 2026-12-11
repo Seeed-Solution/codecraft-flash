@@ -1,0 +1,131 @@
+<mxfile host="65bd71144e" compressed="false">
+    <diagram id="recamera-pro-install-flow" name="整体调用图">
+        <mxGraphModel dx="1959" dy="712" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="1654" pageHeight="1140" background="#FCFDFF" math="0" shadow="0">
+            <root>
+                <mxCell id="0"/>
+                <mxCell id="1" parent="0"/>
+                <mxCell id="title" parent="1" style="text;html=1;align=left;verticalAlign=middle;whiteSpace=wrap;strokeColor=none;fillColor=none;spacing=0;fontFamily=Arial;fontSize=31;fontStyle=1;fontColor=#142640;" value="reCamera Pro 应用安装调用图" vertex="1">
+                    <mxGeometry height="46" width="1460" x="48" y="29" as="geometry"/>
+                </mxCell>
+                <mxCell id="subtitle" parent="1" style="text;html=1;align=left;verticalAlign=middle;whiteSpace=wrap;strokeColor=none;fillColor=none;spacing=0;fontFamily=Arial;fontSize=16;fontColor=#52647A;" value="从应用包签名到 WebADB 传输、AppMgr 安装，以及相机信任库的预置。" vertex="1">
+                    <mxGeometry height="28" width="1440" x="48" y="78" as="geometry"/>
+                </mxCell>
+                <mxCell id="platform-lane" parent="1" style="rounded=1;arcSize=4;html=1;whiteSpace=wrap;strokeWidth=1;strokeColor=#D9E2ED;fillColor=#F5F8FC;pointerEvents=0;" value="" vertex="1">
+                    <mxGeometry height="934" width="368" x="48" y="130" as="geometry"/>
+                </mxCell>
+                <mxCell id="browser-lane" parent="1" style="rounded=1;arcSize=4;html=1;whiteSpace=wrap;strokeWidth=1;strokeColor=#D9E2ED;fillColor=#F5F8FC;pointerEvents=0;" value="" vertex="1">
+                    <mxGeometry height="934" width="416" x="446" y="130" as="geometry"/>
+                </mxCell>
+                <mxCell id="camera-lane" parent="1" style="rounded=1;arcSize=4;html=1;whiteSpace=wrap;strokeWidth=1;strokeColor=#D9E2ED;fillColor=#F5F8FC;pointerEvents=0;" value="" vertex="1">
+                    <mxGeometry height="934" width="714" x="892" y="130" as="geometry"/>
+                </mxCell>
+                <mxCell id="platform-title" parent="1" style="text;html=1;align=left;verticalAlign=middle;whiteSpace=wrap;strokeColor=none;fillColor=none;spacing=0;fontFamily=Arial;fontSize=21;fontStyle=1;fontColor=#142640;" value="发布平台 / 签名服务" vertex="1">
+                    <mxGeometry height="34" width="315" x="71" y="149" as="geometry"/>
+                </mxCell>
+                <mxCell id="browser-title" parent="1" style="text;html=1;align=left;verticalAlign=middle;whiteSpace=wrap;strokeColor=none;fillColor=none;spacing=0;fontFamily=Arial;fontSize=21;fontStyle=1;fontColor=#142640;" value="Chrome / CodeCraft 网页" vertex="1">
+                    <mxGeometry height="34" width="365" x="469" y="149" as="geometry"/>
+                </mxCell>
+                <mxCell id="camera-title" parent="1" style="text;html=1;align=left;verticalAlign=middle;whiteSpace=wrap;strokeColor=none;fillColor=none;spacing=0;fontFamily=Arial;fontSize=21;fontStyle=1;fontColor=#142640;" value="reCamera Pro / 固件与 AppMgr" vertex="1">
+                    <mxGeometry height="34" width="640" x="916" y="149" as="geometry"/>
+                </mxCell>
+                <mxCell id="source" parent="1" style="rounded=1;arcSize=10;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#97B5DC;strokeWidth=1.5;align=left;verticalAlign=middle;spacingLeft=14;spacingRight=12;fontFamily=Arial;" value="&lt;div style=&quot;line-height:1.45&quot;&gt;&lt;b style=&quot;font-size:16px;color:#172B46&quot;&gt;构建 App 包&lt;/b&gt;&lt;br&gt;&lt;span style=&quot;font-size:13px;color:#3B506C&quot;&gt;&lt;span style=&quot;font-family:monospace;font-size:13px&quot;&gt;&amp;lt;app&amp;gt;.tar.gz&lt;/span&gt; 是最终发布的原始归档。&lt;/span&gt;&lt;/div&gt;" vertex="1">
+                    <mxGeometry height="75" width="320" x="72" y="213" as="geometry"/>
+                </mxCell>
+                <mxCell id="sign" parent="1" style="rounded=1;arcSize=10;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#97B5DC;strokeWidth=1.5;align=left;verticalAlign=middle;spacingLeft=14;spacingRight=12;fontFamily=Arial;" value="&lt;div style=&quot;line-height:1.45&quot;&gt;&lt;b style=&quot;font-size:16px;color:#172B46&quot;&gt;发布端生成分离签名&lt;/b&gt;&lt;br&gt;&lt;span style=&quot;font-size:13px;color:#3B506C&quot;&gt;用服务端私钥对原包签名&lt;/span&gt;&lt;br&gt;&lt;span style=&quot;font-size:13px;color:#3B506C&quot;&gt;ECDSA P‑256 / SHA‑256 · Base64 DER&lt;/span&gt;&lt;/div&gt;" vertex="1">
+                    <mxGeometry height="96" width="320" x="72" y="318" as="geometry"/>
+                </mxCell>
+                <mxCell id="publish" parent="1" style="rounded=1;arcSize=10;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#97B5DC;strokeWidth=1.5;align=left;verticalAlign=middle;spacingLeft=14;spacingRight=12;fontFamily=Arial;" value="&lt;div style=&quot;line-height:1.45&quot;&gt;&lt;b style=&quot;font-size:16px;color:#172B46&quot;&gt;发布同一版本的两个文件&lt;/b&gt;&lt;br&gt;&lt;span style=&quot;font-size:13px;color:#3B506C&quot;&gt;&lt;span style=&quot;font-family:monospace;font-size:13px&quot;&gt;&amp;lt;app&amp;gt;.tar.gz&lt;/span&gt; 和 &lt;span style=&quot;font-family:monospace;font-size:13px&quot;&gt;&amp;lt;app&amp;gt;.tar.gz.sig&lt;/span&gt;&lt;/span&gt;&lt;/div&gt;" vertex="1">
+                    <mxGeometry height="86" width="320" x="72" y="455" as="geometry"/>
+                </mxCell>
+                <mxCell id="keys-scope" parent="1" style="rounded=1;arcSize=10;whiteSpace=wrap;html=1;fillColor=#EBF3FE;strokeColor=#C5D7EE;strokeWidth=1.5;align=left;verticalAlign=middle;spacingLeft=14;spacingRight=12;fontFamily=Arial;" value="&lt;div style=&quot;line-height:1.45&quot;&gt;&lt;b style=&quot;font-size:16px;color:#172B46&quot;&gt;签名私钥留在发布服务&lt;/b&gt;&lt;br&gt;&lt;span style=&quot;font-size:13px;color:#3B506C&quot;&gt;固件只携带对应公钥及其摘要。&lt;/span&gt;&lt;/div&gt;" vertex="1">
+                    <mxGeometry height="84" width="320" x="72" y="642" as="geometry"/>
+                </mxCell>
+                <mxCell id="inputs" parent="1" style="rounded=1;arcSize=10;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#97B5DC;strokeWidth=1.5;align=left;verticalAlign=middle;spacingLeft=14;spacingRight=12;fontFamily=Arial;" value="&lt;div style=&quot;line-height:1.45&quot;&gt;&lt;b style=&quot;font-size:16px;color:#172B46&quot;&gt;浏览器取得原包和签名&lt;/b&gt;&lt;br&gt;&lt;span style=&quot;font-size:13px;color:#3B506C&quot;&gt;平台接入可通过 HTTPS 下载&lt;/span&gt;&lt;br&gt;&lt;span style=&quot;font-size:13px;color:#3B506C&quot;&gt;当前演示页支持本地选取两个文件&lt;/span&gt;&lt;/div&gt;" vertex="1">
+                    <mxGeometry height="86" width="368" x="470" y="455" as="geometry"/>
+                </mxCell>
+                <mxCell id="upload" parent="1" style="rounded=1;arcSize=10;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#97B5DC;strokeWidth=1.5;align=left;verticalAlign=middle;spacingLeft=14;spacingRight=12;fontFamily=Arial;" value="&lt;div style=&quot;line-height:1.45&quot;&gt;&lt;b style=&quot;font-size:16px;color:#172B46&quot;&gt;用户点击安装并选择 USB 设备&lt;/b&gt;&lt;br&gt;&lt;span style=&quot;font-size:13px;color:#3B506C&quot;&gt;&lt;span style=&quot;font-family:monospace;font-size:13px&quot;&gt;installReCameraApp(app, signature)&lt;/span&gt;&lt;/span&gt;&lt;br&gt;&lt;span style=&quot;font-size:13px;color:#3B506C&quot;&gt;&lt;span style=&quot;font-family:monospace;font-size:13px&quot;&gt;adb.sync().write()&lt;/span&gt; 通过 WebUSB 传输&lt;/span&gt;&lt;/div&gt;" vertex="1">
+                    <mxGeometry height="105" width="368" x="470" y="571" as="geometry"/>
+                </mxCell>
+                <mxCell id="browser-result" parent="1" style="rounded=1;arcSize=10;whiteSpace=wrap;html=1;fillColor=#EFF5FF;strokeColor=#89AADB;strokeWidth=1.5;align=left;verticalAlign=middle;spacingLeft=14;spacingRight=12;fontFamily=Arial;" value="&lt;div style=&quot;line-height:1.45&quot;&gt;&lt;b style=&quot;font-size:16px;color:#172B46&quot;&gt;CodeCraft 显示安装结果&lt;/b&gt;&lt;br&gt;&lt;span style=&quot;font-size:13px;color:#3B506C&quot;&gt;SDK 读取 AppMgr 回执。结果已知时清理暂存目录。&lt;/span&gt;&lt;/div&gt;" vertex="1">
+                    <mxGeometry height="75" width="368" x="470" y="964" as="geometry"/>
+                </mxCell>
+                <mxCell id="provision-title" parent="1" style="text;html=1;align=left;verticalAlign=middle;whiteSpace=wrap;strokeColor=none;fillColor=none;spacing=0;fontFamily=Arial;fontSize=13;fontStyle=1;fontColor=#087568;" value="固件预置信任" vertex="1">
+                    <mxGeometry height="22" width="290" x="918" y="188" as="geometry"/>
+                </mxCell>
+                <mxCell id="oem-key" parent="1" style="rounded=1;arcSize=10;whiteSpace=wrap;html=1;fillColor=#F0FAF8;strokeColor=#73BFB2;strokeWidth=1.5;align=left;verticalAlign=middle;spacingLeft=14;spacingRight=12;fontFamily=Arial;" value="&lt;div style=&quot;line-height:1.45&quot;&gt;&lt;b style=&quot;font-size:16px;color:#172B46&quot;&gt;构建把公钥和摘要写入镜像&lt;/b&gt;&lt;br&gt;&lt;span style=&quot;font-size:13px;color:#3B506C&quot;&gt;&lt;span style=&quot;font-family:monospace;font-size:13px&quot;&gt;/oem/usr/share/recamera/&lt;/span&gt;&lt;/span&gt;&lt;br&gt;&lt;span style=&quot;font-size:13px;color:#3B506C&quot;&gt;&lt;span style=&quot;font-family:monospace;font-size:13px&quot;&gt;codecraft-release.pub.pem&lt;/span&gt; 及 &lt;span style=&quot;font-family:monospace;font-size:13px&quot;&gt;.sha256&lt;/span&gt;&lt;/span&gt;&lt;/div&gt;" vertex="1">
+                    <mxGeometry height="96" width="312" x="920" y="220" as="geometry"/>
+                </mxCell>
+                <mxCell id="boot" parent="1" style="rounded=1;arcSize=10;whiteSpace=wrap;html=1;fillColor=#F0FAF8;strokeColor=#73BFB2;strokeWidth=1.5;align=left;verticalAlign=middle;spacingLeft=14;spacingRight=12;fontFamily=Arial;" value="&lt;div style=&quot;line-height:1.45&quot;&gt;&lt;b style=&quot;font-size:16px;color:#172B46&quot;&gt;RkLunch 启动后台登记&lt;/b&gt;&lt;br&gt;&lt;span style=&quot;font-size:13px;color:#3B506C&quot;&gt;首次初始化或 OTA 带来未登记的公钥时触发。&lt;/span&gt;&lt;br&gt;&lt;span style=&quot;font-size:13px;color:#3B506C&quot;&gt;AppMgr 接受后记录摘要，后续开机跳过。&lt;/span&gt;&lt;/div&gt;" vertex="1">
+                    <mxGeometry height="96" width="318" x="1260" y="220" as="geometry"/>
+                </mxCell>
+                <mxCell id="owner" parent="1" style="rounded=1;arcSize=10;whiteSpace=wrap;html=1;fillColor=#F0FAF8;strokeColor=#73BFB2;strokeWidth=1.5;align=left;verticalAlign=middle;spacingLeft=14;spacingRight=12;fontFamily=Arial;" value="&lt;div style=&quot;line-height:1.45&quot;&gt;&lt;b style=&quot;font-size:16px;color:#172B46&quot;&gt;设备 Owner 信任库&lt;/b&gt;&lt;br&gt;&lt;span style=&quot;font-size:13px;color:#3B506C&quot;&gt;&lt;span style=&quot;font-family:monospace;font-size:13px&quot;&gt;/userdata/local/appmgr/keys/owners/&lt;/span&gt;&lt;/span&gt;&lt;br&gt;&lt;span style=&quot;font-size:13px;color:#3B506C&quot;&gt;保存已登记的发布公钥&lt;/span&gt;&lt;/div&gt;" vertex="1">
+                    <mxGeometry height="88" width="318" x="1260" y="414" as="geometry"/>
+                </mxCell>
+                <mxCell id="owner-api" parent="1" style="text;html=1;align=left;verticalAlign=middle;whiteSpace=wrap;strokeColor=none;fillColor=none;spacing=0;fontFamily=Arial;align=right;fontColor=#087568;fontSize=12;" value="&lt;div style=&quot;line-height:1.4&quot;&gt;&lt;span style=&quot;font-family:monospace;font-size:13px&quot;&gt;POST 127.0.0.1:8130&lt;/span&gt;&lt;br&gt;&lt;span style=&quot;font-family:monospace;font-size:13px&quot;&gt;/api/app-center/v1/trust/owners&lt;/span&gt;&lt;/div&gt;" vertex="1">
+                    <mxGeometry height="49" width="325" x="1071" y="342" as="geometry"/>
+                </mxCell>
+                <mxCell id="staging" parent="1" style="rounded=1;arcSize=10;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#97B5DC;strokeWidth=1.5;align=left;verticalAlign=middle;spacingLeft=14;spacingRight=12;fontFamily=Arial;" value="&lt;div style=&quot;line-height:1.45&quot;&gt;&lt;b style=&quot;font-size:16px;color:#172B46&quot;&gt;WebADB 写入设备暂存目录&lt;/b&gt;&lt;br&gt;&lt;span style=&quot;font-size:13px;color:#3B506C&quot;&gt;&lt;span style=&quot;font-family:monospace;font-size:13px&quot;&gt;/userdata/appstage/codecraft-&amp;lt;随机串&amp;gt;/&lt;/span&gt;&lt;/span&gt;&lt;br&gt;&lt;span style=&quot;font-size:13px;color:#3B506C&quot;&gt;&lt;span style=&quot;font-family:monospace;font-size:13px&quot;&gt;app.tar.gz&lt;/span&gt; 和 &lt;span style=&quot;font-family:monospace;font-size:13px&quot;&gt;app.tar.gz.sig&lt;/span&gt;&lt;/span&gt;&lt;/div&gt;" vertex="1">
+                    <mxGeometry height="105" width="346" x="920" y="571" as="geometry"/>
+                </mxCell>
+                <mxCell id="appmgr" parent="1" style="rounded=1;arcSize=10;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#97B5DC;strokeWidth=1.5;align=left;verticalAlign=middle;spacingLeft=14;spacingRight=12;fontFamily=Arial;" value="&lt;div style=&quot;line-height:1.45&quot;&gt;&lt;b style=&quot;font-size:16px;color:#172B46&quot;&gt;SDK 通过 WebADB 发起安装&lt;/b&gt;&lt;br&gt;&lt;span style=&quot;font-size:13px;color:#3B506C&quot;&gt;&lt;span style=&quot;font-family:monospace;font-size:13px&quot;&gt;python3 -m appmgr install &amp;lt;暂存包路径&amp;gt;&lt;/span&gt;&lt;/span&gt;&lt;/div&gt;" vertex="1">
+                    <mxGeometry height="80" width="346" x="920" y="711" as="geometry"/>
+                </mxCell>
+                <mxCell id="verify" parent="1" style="rounded=1;arcSize=10;whiteSpace=wrap;html=1;fillColor=#F0FAF8;strokeColor=#73BFB2;strokeWidth=1.5;align=left;verticalAlign=middle;spacingLeft=14;spacingRight=12;fontFamily=Arial;" value="&lt;div style=&quot;line-height:1.45&quot;&gt;&lt;b style=&quot;font-size:16px;color:#172B46&quot;&gt;AppMgr 在设备内验签&lt;/b&gt;&lt;br&gt;&lt;span style=&quot;font-size:13px;color:#3B506C&quot;&gt;读取 &lt;span style=&quot;font-family:monospace&quot;&gt;.sig&lt;/span&gt;，用设备已信任的公钥校验原包。&lt;/span&gt;&lt;/div&gt;" vertex="1">
+                    <mxGeometry height="88" width="346" x="920" y="826" as="geometry"/>
+                </mxCell>
+                <mxCell id="result" parent="1" style="rounded=1;arcSize=10;whiteSpace=wrap;html=1;fillColor=#EFF5FF;strokeColor=#89AADB;strokeWidth=1.5;align=left;verticalAlign=middle;spacingLeft=14;spacingRight=12;fontFamily=Arial;" value="&lt;div style=&quot;line-height:1.5&quot;&gt;&lt;b style=&quot;font-size:16px;color:#172B46&quot;&gt;AppMgr 返回安装结果&lt;/b&gt;&lt;br&gt;&lt;span style=&quot;font-size:13px;color:#176B54&quot;&gt;&lt;b&gt;通过&lt;/b&gt; · 安装到&lt;/span&gt; &lt;span style=&quot;font-family:monospace;font-size:13px&quot;&gt;/userdata/local/apps/&amp;lt;id&amp;gt;/&lt;/span&gt;&lt;br&gt;&lt;span style=&quot;font-size:13px;color:#973B32&quot;&gt;&lt;b&gt;拒绝&lt;/b&gt; · 验签失败时拒绝安装&lt;/span&gt;&lt;/div&gt;" vertex="1">
+                    <mxGeometry height="87" width="516" x="920" y="952" as="geometry"/>
+                </mxCell>
+                <mxCell id="source-sign" edge="1" parent="1" source="source" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;strokeWidth=2;endArrow=block;endFill=1;strokeColor=#245DAD;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;fontFamily=Arial;fontSize=12;fontColor=#245DAD;labelBackgroundColor=#FCFDFF;" target="sign" value="">
+                    <mxGeometry relative="1" as="geometry"/>
+                </mxCell>
+                <mxCell id="sign-publish" edge="1" parent="1" source="sign" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;strokeWidth=2;endArrow=block;endFill=1;strokeColor=#245DAD;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;fontFamily=Arial;fontSize=12;fontColor=#245DAD;labelBackgroundColor=#FCFDFF;" target="publish" value="">
+                    <mxGeometry relative="1" as="geometry"/>
+                </mxCell>
+                <mxCell id="publish-inputs" edge="1" parent="1" source="publish" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;strokeWidth=2;endArrow=block;endFill=1;strokeColor=#245DAD;exitX=1;exitY=0.5;exitDx=0;exitDy=0;entryX=0;entryY=0.5;entryDx=0;entryDy=0;fontFamily=Arial;fontSize=12;fontColor=#245DAD;labelBackgroundColor=#FCFDFF;" target="inputs" value="">
+                    <mxGeometry relative="1" as="geometry"/>
+                </mxCell>
+                <mxCell id="inputs-upload" edge="1" parent="1" source="inputs" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;strokeWidth=2;endArrow=block;endFill=1;strokeColor=#245DAD;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;fontFamily=Arial;fontSize=12;fontColor=#245DAD;labelBackgroundColor=#FCFDFF;" target="upload" value="">
+                    <mxGeometry relative="1" as="geometry"/>
+                </mxCell>
+                <mxCell id="upload-staging" edge="1" parent="1" source="upload" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;strokeWidth=2;endArrow=block;endFill=1;strokeColor=#245DAD;exitX=1;exitY=0.5;exitDx=0;exitDy=0;entryX=0;entryY=0.5;entryDx=0;entryDy=0;fontFamily=Arial;fontSize=12;fontColor=#245DAD;labelBackgroundColor=#FCFDFF;" target="staging" value="">
+                    <mxGeometry relative="1" as="geometry"/>
+                </mxCell>
+                <mxCell id="staging-appmgr" edge="1" parent="1" source="staging" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;strokeWidth=2;endArrow=block;endFill=1;strokeColor=#245DAD;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;fontFamily=Arial;fontSize=12;fontColor=#245DAD;labelBackgroundColor=#FCFDFF;" target="appmgr" value="">
+                    <mxGeometry relative="1" as="geometry"/>
+                </mxCell>
+                <mxCell id="appmgr-verify" edge="1" parent="1" source="appmgr" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;strokeWidth=2;endArrow=block;endFill=1;strokeColor=#245DAD;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;fontFamily=Arial;fontSize=12;fontColor=#245DAD;labelBackgroundColor=#FCFDFF;" target="verify" value="">
+                    <mxGeometry relative="1" as="geometry"/>
+                </mxCell>
+                <mxCell id="verify-result" edge="1" parent="1" source="verify" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;strokeWidth=2;endArrow=block;endFill=1;strokeColor=#245DAD;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=0.335;entryY=0;entryDx=0;entryDy=0;fontFamily=Arial;fontSize=12;fontColor=#245DAD;labelBackgroundColor=#FCFDFF;" target="result" value="">
+                    <mxGeometry relative="1" as="geometry"/>
+                </mxCell>
+                <mxCell id="result-browser" edge="1" parent="1" source="result" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;strokeWidth=2;endArrow=block;endFill=1;strokeColor=#245DAD;exitX=0;exitY=0.58;exitDx=0;exitDy=0;entryX=1;entryY=0.5;entryDx=0;entryDy=0;fontFamily=Arial;fontSize=12;fontColor=#245DAD;labelBackgroundColor=#FCFDFF;" target="browser-result" value="">
+                    <mxGeometry relative="1" as="geometry"/>
+                </mxCell>
+                <mxCell id="oem-boot" edge="1" parent="1" source="oem-key" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;strokeWidth=2;endArrow=block;endFill=1;strokeColor=#08796E;dashed=1;dashPattern=6 4;exitX=1;exitY=0.5;exitDx=0;exitDy=0;entryX=0;entryY=0.5;entryDx=0;entryDy=0;fontFamily=Arial;fontSize=12;fontColor=#08796E;labelBackgroundColor=#FCFDFF;" target="boot" value="">
+                    <mxGeometry relative="1" as="geometry"/>
+                </mxCell>
+                <mxCell id="boot-owner" edge="1" parent="1" source="boot" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;strokeWidth=2;endArrow=block;endFill=1;strokeColor=#08796E;dashed=1;dashPattern=6 4;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;fontFamily=Arial;fontSize=12;fontColor=#08796E;labelBackgroundColor=#FCFDFF;" target="owner" value="">
+                    <mxGeometry relative="1" as="geometry"/>
+                </mxCell>
+                <mxCell id="owner-verify" edge="1" parent="1" source="owner" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;strokeWidth=2;endArrow=block;endFill=1;strokeColor=#08796E;dashed=1;dashPattern=6 4;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=1;entryY=0.5;entryDx=0;entryDy=0;fontFamily=Arial;fontSize=12;fontColor=#08796E;labelBackgroundColor=#FCFDFF;" target="verify" value="读取信任库">
+                    <mxGeometry relative="1" as="geometry">
+                        <Array as="points">
+                            <mxPoint x="1419" y="870"/>
+                        </Array>
+                    </mxGeometry>
+                </mxCell>
+                <mxCell id="legend-install" parent="1" style="text;html=1;align=left;verticalAlign=middle;whiteSpace=wrap;strokeColor=none;fillColor=none;spacing=0;fontFamily=Arial;fontSize=13;fontColor=#245DAD;" value="实线　应用包和安装调用" vertex="1">
+                    <mxGeometry height="25" width="249" x="49" y="1084" as="geometry"/>
+                </mxCell>
+                <mxCell id="legend-trust" parent="1" style="text;html=1;align=left;verticalAlign=middle;whiteSpace=wrap;strokeColor=none;fillColor=none;spacing=0;fontFamily=Arial;fontSize=13;fontColor=#08796E;" value="虚线　公钥预置与验签依赖" vertex="1">
+                    <mxGeometry height="25" width="260" x="307" y="1084" as="geometry"/>
+                </mxCell>
+                <mxCell id="rust-scope" parent="1" style="text;html=1;align=right;verticalAlign=middle;whiteSpace=wrap;strokeColor=none;fillColor=none;spacing=0;fontFamily=Arial;fontSize=13;fontColor=#52647A;" value="Rust 内核负责 ESP / Arduino 烧录，本图中的 reCamera Pro 安装由 TypeScript SDK 和 AppMgr 完成。" vertex="1">
+                    <mxGeometry height="25" width="936" x="670" y="1084" as="geometry"/>
+                </mxCell>
+            </root>
+        </mxGraphModel>
+    </diagram>
+</mxfile>

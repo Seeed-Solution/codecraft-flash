@@ -33,6 +33,12 @@ Wio Terminal 真机搭载原厂 bootloader `d73dd64`，连接 Apple Silicon Mac�
 
 BOSSA 报告校验 59,480 字节，总耗时取进程运行时间。SDK 总耗时取烧录操作时间，Chrome 单列用户选择串口的等待。首次通过 Arduino CLI 上传在首块失败，表中 BOSSA 数据来自使用原厂板包参数的一次成功重测。SDK 烧录后已在真机确认屏幕标题和 A 键响应。
 
+## reCamera Pro 应用安装
+
+在 Chrome 打开演示页的「reCamera Pro 应用安装」，用 USB-C 数据线连接已启用 USB ADB 的相机。选择应用 `.tar.gz` 和同名的 `.tar.gz.sig` 后点击「选择设备并安装」。如果本机 ADB 占用了接口，先停止占用该接口的客户端。设备需要提前信任发布方的公钥。测试设备可通过设备的信任管理 API 或经授权的设备配置流程一次性登记 Owner 公钥。
+
+Web SDK 的 `installReCameraApp(packageFile, signatureFile, { onProgress })` 通过 WebUSB 传输签名包，再调用固件的 AppMgr 安装命令。AppMgr 完成验签和安装后，SDK 才返回应用 ID 和版本。升级运行中的应用可能会重启应用。页面需要通过 HTTPS 或本机地址访问。
+
 ## 构建 CLI 和浏览器页面
 
 从新检出的仓库根目录运行以下命令。原生端已在 macOS arm64、Go 1.24、Rust 1.89 和 C 链接器环境中验证。Web 构建使用 Node 24 和 npm。浏览器需要支持 Web Serial 和 WebAssembly JSPI，真机验收使用 macOS 上的 Chrome 158。

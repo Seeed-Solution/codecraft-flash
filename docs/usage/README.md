@@ -33,6 +33,12 @@ Wio Terminal, stock bootloader `d73dd64`, macOS on Apple Silicon. One full `disp
 
 BOSSA reported verification of 59,480 bytes. Its total is process wall time. The SDK totals are operation times. Chrome excludes human port selection. The first upload through Arduino CLI failed at the first block. The reported BOSSA time comes from a successful retry using the stock board-package flags. After the SDK flash, the screen title and A button were physically confirmed.
 
+## Install a reCamera Pro application
+
+Open **reCamera Pro 应用安装** in the Chrome demo and connect a camera with USB ADB enabled. Choose the application `.tar.gz` and matching `.tar.gz.sig`, then select the device. Close any native ADB client holding the USB interface. The device must already trust the publisher's public key. For a test device, register the Owner public key once through the device's trust-management API or an authorized provisioning workflow.
+
+The Web SDK's `installReCameraApp(packageFile, signatureFile, { onProgress })` sends the signed package over WebUSB and invokes the firmware's AppMgr install command. It returns the app ID and version after AppMgr verifies and installs the package. An upgrade may restart a running app. Serve the page over HTTPS or localhost.
+
 ## Build the CLI and browser page
 
 Run these commands from a fresh checkout. The tested native host is macOS arm64 with Go 1.24, Rust 1.89 and a C linker. The Web SDK uses Node 24 with npm. The browser must support Web Serial and WebAssembly JSPI. Chrome 158 on macOS was used for physical acceptance.

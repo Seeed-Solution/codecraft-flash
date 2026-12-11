@@ -2,7 +2,7 @@ import http from 'node:http';
 import {createReadStream} from 'node:fs';
 import {fileURLToPath} from 'node:url';
 const root=new URL('../dist/site/',import.meta.url);
-const assets=new Map([['/','index.html'],['/index.html','index.html'],['/app.js','app.js'],['/arduino.html','arduino.html'],['/arduino.js','arduino.js'],['/core-worker.js','core-worker.js'],['/core.wasm','core.wasm']]);
+const assets=new Map([['/','index.html'],['/index.html','index.html'],['/app.js','app.js'],['/arduino.html','arduino.html'],['/arduino.js','arduino.js'],['/recamera.html','recamera.html'],['/recamera.js','recamera.js'],['/core-worker.js','core-worker.js'],['/core.wasm','core.wasm']]);
 const server=http.createServer((req,res)=>{
  const name=assets.get(new URL(req.url,'http://localhost').pathname);
  if(!name){res.writeHead(404).end();return;}
