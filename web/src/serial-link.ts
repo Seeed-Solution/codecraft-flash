@@ -1,5 +1,12 @@
 // One reader per open session. A timed-out call leaves its pending read for
 // the next call, so bytes received across deadline boundaries are preserved.
+
+/**
+ * 上一次操作成功后按 keepPortOpen 保留下来的口 → 当时的波特率。
+ * 下一次 BrowserLink 开口时同波特率直接接管，不再 close/open：Watcher 的 CH342 每次开口都会复位应用。
+ * 用 WeakMap 是为了口被页面丢弃后自动回收，不需要调用方额外清理。
+ */
+const retained=new WeakMap<SerialPort,number>();
 export class BrowserLink {
  private reader?:ReadableStreamDefaultReader<Uint8Array>;
  private pending?:Promise<ReadableStreamReadResult<Uint8Array>>;
@@ -15,7 +22,23 @@ export class BrowserLink {
    try{if(this.reader){try{await this.reader.cancel();}finally{this.reader.releaseLock();}}}
    finally{this.reader=undefined;this.pending=undefined;await this.port.close();this.opened=false;}
  }
+ get isOpen(){return this.opened;}
+ /** 结束会话但不关口：释放 reader 让调用方或下一次操作接管，记下波特率供下次开口判断。 */
+ async retain(){
+   if(!this.opened)return;
+   try{if(this.reader){try{await this.reader.cancel();}finally{this.reader.releaseLock();}}}
+   finally{this.reader=undefined;this.pending=undefined;this.opened=false;retained.set(this.port,this.rate);}
+ }
  async open(rate:number){
+   const kept=retained.get(this.port);
+   if(kept!==undefined){
+     retained.delete(this.port);
+     if(kept===rate && this.port.readable && !this.port.readable.locked){
+       this.opened=true;this.rate=rate;this.reader=this.port.readable.getReader();return;
+     }
+     // 波特率不同（Web Serial 不能直接改）或调用方已经关过：按普通流程重新开口；已关的口 close 会抛，忽略。
+     if(this.port.readable||this.port.writable){try{await this.port.close();}catch{/* 已关闭 */}}
+   }
    await this.port.open({baudRate:rate,bufferSize:65536});this.opened=true;this.rate=rate;
    this.reader=this.port.readable!.getReader();
  }

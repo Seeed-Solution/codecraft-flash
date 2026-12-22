@@ -50,6 +50,15 @@ pub(crate) fn open_serial(path: &str, rate: u32) -> Result<Port> {
     };
     Ok(port)
 }
+/// 本次操作结束时不关闭串口，由调用方接管（浏览器里是同一个 SerialPort，调用方写参后再关）。
+///
+/// 原生端每次 SDK 调用都独占一个文件句柄，调用结束不关会泄漏句柄，所以原生端忽略该请求。
+pub(crate) fn retain(port: &mut Port) {
+    #[cfg(target_arch = "wasm32")]
+    port.retain();
+    #[cfg(not(target_arch = "wasm32"))]
+    let _ = port;
+}
 pub(crate) fn lines(port: &mut Port, d: bool, r: bool) -> Result<()> {
     #[cfg(not(target_arch = "wasm32"))]
     {
