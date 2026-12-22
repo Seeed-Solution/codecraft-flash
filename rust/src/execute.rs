@@ -439,7 +439,7 @@ pub fn run_bytes_segments(
 ///
 /// 为什么要保口：Watcher 的 CH342 每次开口都会把应用复位一次（实测每次开口 boot_id 都变），
 /// 烧录后关口再由写参重新开口，等于刚拉起的应用又被复位，写参的第一条 `config.info` 就落在重启过程中。
-/// 保口前先把主机波特率切回 115200（应用控制台波特率），复位序列放在最后，调用方拿到的是已启动的应用。
+/// 复位完成后再把主机波特率切回 115200（应用控制台波特率），调用方拿到的是已启动的应用。
 ///
 /// 只对 Watcher 且 `after_reset=true` 生效：其它板子行为不变；不复位时芯片还在 stub 里，保口没有意义。
 /// 失败路径不会走到这里，仍按原逻辑关口。
@@ -456,12 +456,23 @@ fn finish_session(chip: &mut Chip, after_reset: bool, keep_port_open: bool) -> R
     crate::diagnostics::stage("reset", "Reset the device");
     crate::monitor::stage("reset", 0)?;
     let retain = keep_port_open && chip.wire.watcher;
-    if retain {
-        chip.wire
-            .host_baud(115200)
-            .with_context(|| error::RESET.failure())?;
-    }
+    // 必须先复位再切主机波特率：复位第一步要给 stub 发 set_reg 命令，此时 stub 还在烧录波特率上，
+    // 主机若先切到 115200 就和 stub 对不上、命令超时。复位后芯片跑的是应用（115200），再切主机侧即可，
+    // 不需要再通知 stub。
     chip.wire.reset().with_context(|| error::RESET.failure())?;
+    if retain {
+        // 浏览器没有 setBaudRate 时这里是 close/open，应用可能因此再被复位一次；调用方写参会重发
+        // config.info 兜住这种情况。切换失败不能让已经成功的烧录整体报错，只记录；JS 侧发现波特率
+        // 不一致时会在下次开口时重新开口。
+        if let Err(e) = chip.wire.host_baud(115200) {
+            crate::diagnostics::retry(
+                "reset",
+                "reset.host_baud_failed",
+                None,
+                format_args!("烧录成功，但主机波特率切回 115200 失败，调用方将重新开口：{e}"),
+            );
+        }
+    }
     if retain {
         chip.wire.retain_port();
         crate::diagnostics::info(

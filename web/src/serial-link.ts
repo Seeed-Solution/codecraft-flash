@@ -2,11 +2,12 @@
 // the next call, so bytes received across deadline boundaries are preserved.
 
 /**
- * 上一次操作成功后按 keepPortOpen 保留下来的口 → 当时的波特率。
- * 下一次 BrowserLink 开口时同波特率直接接管，不再 close/open：Watcher 的 CH342 每次开口都会复位应用。
+ * 上一次操作成功后按 keepPortOpen 保留下来的口：当时的波特率，以及（仅旧版 Chrome 降级时）仍被锁住的 reader。
+ * 下一次 BrowserLink 开口时同波特率直接接管，不再 close/open：Watcher 的 CH342 开口可能复位应用。
  * 用 WeakMap 是为了口被页面丢弃后自动回收，不需要调用方额外清理。
  */
-const retained=new WeakMap<SerialPort,number>();
+type Kept={rate:number;reader?:ReadableStreamDefaultReader<Uint8Array>;pending?:Promise<ReadableStreamReadResult<Uint8Array>>};
+const retained=new WeakMap<SerialPort,Kept>();
 export class BrowserLink {
  private reader?:ReadableStreamDefaultReader<Uint8Array>;
  private pending?:Promise<ReadableStreamReadResult<Uint8Array>>;
@@ -23,20 +24,34 @@ export class BrowserLink {
    finally{this.reader=undefined;this.pending=undefined;await this.port.close();this.opened=false;}
  }
  get isOpen(){return this.opened;}
- /** 结束会话但不关口：释放 reader 让调用方或下一次操作接管，记下波特率供下次开口判断。 */
+ /**
+  * 结束会话但不关口，让调用方可以直接 port.close() 或交给下一次操作接管。
+  * 只释放 reader 的锁，不 cancel：cancel 会终结读流，部分浏览器里 port.readable 随之失效，接管就必须重新开口。
+  * 旧版 Chrome 在有挂起的 read 时 releaseLock 会抛错，此时保留 reader 交给下一次操作，调用方需通过它关口。
+  */
  async retain(){
    if(!this.opened)return;
-   try{if(this.reader){try{await this.reader.cancel();}finally{this.reader.releaseLock();}}}
-   finally{this.reader=undefined;this.pending=undefined;this.opened=false;retained.set(this.port,this.rate);}
+   const reader=this.reader,pending=this.pending;
+   this.reader=undefined;this.pending=undefined;this.opened=false;
+   let kept:Kept={rate:this.rate};
+   if(reader){
+     pending?.catch(()=>{});
+     try{reader.releaseLock();}catch{kept={rate:this.rate,reader,pending};}
+   }
+   retained.set(this.port,kept);
  }
  async open(rate:number){
    const kept=retained.get(this.port);
-   if(kept!==undefined){
+   if(kept){
      retained.delete(this.port);
-     if(kept===rate && this.port.readable && !this.port.readable.locked){
-       this.opened=true;this.rate=rate;this.reader=this.port.readable.getReader();return;
+     const readable=this.port.readable;
+     if(kept.rate===rate && readable && (kept.reader || !readable.locked)){
+       this.opened=true;this.rate=rate;
+       this.reader=kept.reader??readable.getReader();this.pending=kept.pending;
+       return;
      }
-     // 波特率不同（Web Serial 不能直接改）或调用方已经关过：按普通流程重新开口；已关的口 close 会抛，忽略。
+     // 波特率不同（Web Serial 不能直接改）、readable 已失效或调用方已经关过：按普通流程重新开口；已关的口 close 会抛，忽略。
+     if(kept.reader){try{await kept.reader.cancel();}catch{/* 流已结束 */}try{kept.reader.releaseLock();}catch{/* 已释放 */}}
      if(this.port.readable||this.port.writable){try{await this.port.close();}catch{/* 已关闭 */}}
    }
    await this.port.open({baudRate:rate,bufferSize:65536});this.opened=true;this.rate=rate;

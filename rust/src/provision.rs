@@ -126,7 +126,8 @@ fn exchange_with<P: Read + Write + ?Sized>(
                 // 启动日志若没以换行结尾，会和回复拼成一行解析失败；这次回复丢了也没关系，下一次重发会再拿到。
                 port.write_all(&raw)?;
                 sent += 1;
-                next_send = Some(at + gap);
+                // 从「现在」起算而不是 at+gap：调度被拖慢时按 at+gap 会连着补发好几次
+                next_send = Some(Instant::now() + gap);
             }
         }
         let n = match port.read(&mut chunk) {
