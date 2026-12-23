@@ -268,9 +268,70 @@ impl Session {
                 return Ok(());
             }
         }
+        if self.watcher {
+            return self.watcher_app_boot();
+        }
         // 外置 USB-UART：RTS 硬复位
         self.signals(false, true, 100)?;
         self.signals(false, false, 0)
+    }
+    /// Watcher（CH342 Dual_Serial）烧录后把应用拉起来的 EN 序列，与 Hub `pulseWatcherEnForAppBoot` 一致。
+    ///
+    /// 通用的 100ms RTS 在 CH342 上常出现「烧录成功但黑屏、按复位键才亮」，500ms 接近手按复位的时长，
+    /// 连打几次是为了从下载态 / 挂死态里拉起来。DTR(IO0) 全程释放，否则 EN 抬起时会再次进入下载模式。
+    /// 最后等应用启动，调用方（写参 / 保口）拿到的就是已在运行的应用。
+    ///
+    /// 返回：信号线操作失败时返回错误；失败前会尽力把 DTR/RTS 释放，不把芯片留在复位态。
+    fn watcher_app_boot(&mut self) -> Result<()> {
+        const ASSERT_MS: u64 = 500;
+        const GAP_MS: u64 = 100;
+        const PULSES: usize = 3;
+        const BOOT_MS: u64 = 2000;
+        crate::diagnostics::info(
+            "reset",
+            "reset.watcher_en",
+            None,
+            format_args!(
+                "Watcher 复位：DTR 释放，EN(RTS) {ASSERT_MS}ms x{PULSES}（间隔 {GAP_MS}ms）+ 补 1 次，之后等 {BOOT_MS}ms 应用启动"
+            ),
+        );
+        let pulses = (|| -> Result<()> {
+            self.signals(false, false, 0)?;
+            for i in 0..PULSES {
+                if i > 0 {
+                    sleep(Duration::from_millis(GAP_MS));
+                }
+                self.signals(false, true, ASSERT_MS)?;
+                self.signals(false, false, 0)?;
+            }
+            sleep(Duration::from_millis(GAP_MS));
+            self.signals(false, true, ASSERT_MS)?;
+            self.signals(false, false, 0)
+        })();
+        if let Err(e) = pulses {
+            crate::diagnostics::retry(
+                "reset",
+                "reset.watcher_en_failed",
+                None,
+                format_args!("Watcher EN 序列失败，尝试释放 DTR/RTS：{e}"),
+            );
+            let _ = self.signals(false, false, 0);
+            return Err(e);
+        }
+        sleep(Duration::from_millis(BOOT_MS));
+        Ok(())
+    }
+    /// 成功烧录复位后保留串口不关（仅 WASM 生效），供调用方紧接着写参，避免 Watcher 重新开口再被复位一次。
+    pub(crate) fn retain_port(&mut self) {
+        crate::host::retain(&mut self.port);
+    }
+    /// 保口前把主机侧波特率切回应用控制台的 115200，否则调用方拿到的口还停在烧录波特率。
+    pub(crate) fn host_baud(&mut self, rate: u32) -> Result<()> {
+        if rate != self.baud {
+            self.port.set_baud_rate(rate)?;
+            self.baud = rate;
+        }
+        Ok(())
     }
 }
 impl Chip {

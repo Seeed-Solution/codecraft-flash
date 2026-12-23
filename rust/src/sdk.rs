@@ -30,6 +30,9 @@ struct Request {
     /// 写完是否 hard_reset；多段同会话中间段/USB-JTAG 可由调用方关。
     #[serde(default = "default_true")]
     after_reset: bool,
+    /// 成功复位后保留串口给调用方写参（仅 Watcher + 浏览器生效；默认 false，其它调用方行为不变）。
+    #[serde(default)]
+    keep_port_open: bool,
     /// `flashSegments`：拼接镜像内各段的 offset/length + manifest。
     #[serde(default)]
     segments: Vec<SegmentRef>,
@@ -73,14 +76,12 @@ fn dispatch_inner(request: &[u8], image: &[u8]) -> Result<Value> {
                 p = p.with_native_write_block(n)?;
             }
             let data = &image[seg.offset..seg.offset + seg.length];
-            ensure!(
-                data.len() == p.size_bytes,
-                error::INVALID_REQUEST.failure()
-            );
+            ensure!(data.len() == p.size_bytes, error::INVALID_REQUEST.failure());
             items.push((p, data));
         }
         let chip_name = plan::chip_name(items[0].0.target())?;
-        let outcomes = execute::run_bytes_segments(&items, &q.port, q.after_reset, 4)?;
+        let outcomes =
+            execute::run_bytes_segments(&items, &q.port, q.after_reset, q.keep_port_open, 4)?;
         let mut results = Vec::with_capacity(outcomes.len());
         let mut elapsed_ms = 0.;
         for ((plan, _), outcome) in items.iter().zip(outcomes.into_iter()) {
@@ -133,6 +134,7 @@ fn dispatch_inner(request: &[u8], image: &[u8]) -> Result<Value> {
                     q.readback,
                     4,
                     q.after_reset,
+                    q.keep_port_open,
                 )?)?;
                 let mut receipt = serde_json::to_value(&p)?;
                 receipt

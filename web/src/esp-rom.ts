@@ -28,6 +28,13 @@ export interface FlashOptions{
   writeBlockBytes?:number;
   /** 写完是否 hard_reset；默认 true。多段同会话由 flashSegments 控制。 */
   afterReset?:boolean;
+  /**
+   * 仅 Watcher（1a86:55d2）且 afterReset 生效：烧录成功复位后不关串口，口停在 115200、DTR/RTS 释放。
+   * 用途：紧接着 configure() 时直接复用这个口，避免 CH342 重新开口把刚启动的应用又复位一次。
+   * 默认 false：开着的口会让调用方之后的 port.open() 报 InvalidStateError，所以必须由调用方显式要求，
+   * 并在写参完成（configure 会自行关口）或放弃写参时自己 port.close()。失败时一律照常关口。
+   */
+  keepPortOpen?:boolean;
 }
 export type FlashResult=ReturnType<typeof buildPlan>&{status:'verified';chip:string;backend:string;operation:'flash'|'verify';programmedBytes:number;skippedBytes:number;preservedBytes:number;compareMs:number;skippedRanges:{offset:number;length:number;md5:string}[];connectionRetries:number;frameRetries:number;rangeReplays:number;digests:{offset:number;length:number;md5:string}[];
  compressedBytes:number;retries:number;connectMs:number;writeMs:number;verifyMs:number;elapsedMs:number;readbackBytes:number;readbackMs:number;readbackRetries:number;readbackBauds?:number[];readbackBlockBytes?:number[];capacityBytes:number;effectiveBlockBytes:number};
@@ -52,6 +59,7 @@ async function execute(port:SerialPort,manifest:Manifest,input:Uint8Array,opts:F
      readback:!!opts.readback,
      writeBlockBytes:opts.writeBlockBytes,
      afterReset:opts.afterReset!==false,
+     keepPortOpen:!!opts.keepPortOpen,
    };
    return runCore<FlashResult>(port, request, input, opts, emit);
  });
@@ -93,6 +101,7 @@ export function flashSegmentsCore(
       op:'flashSegments',
       port:'web-serial',
       afterReset:request.afterReset!==false,
+      keepPortOpen:!!opts.keepPortOpen,
       writeBlockBytes:request.writeBlockBytes??opts.writeBlockBytes,
       segments:request.segments.map(s=>({
         manifest:withResolvedVariant(s.manifest),
@@ -119,6 +128,8 @@ export async function runCore<T>(port:SerialPort|undefined,request:Record<string
  // Rust 核心只能看到「打开失败」，看不到浏览器的异常类型；由绑定层记住是否是占口，
  // 收到 transport.open_failed 时再改成 transport.busy。
  let portBusy=false;
+ // 只有 Rust 成功收尾并确实保留了口（未发 close）时才保口；任何失败都走原来的关口逻辑。
+ let succeeded=false;
  try{
    const transport = port?new BrowserLink(port,request.op!=='config'):undefined;
    link = transport;
@@ -147,7 +158,7 @@ export async function runCore<T>(port:SerialPort|undefined,request:Record<string
              ? {...data.failure,code:'transport.busy',message:'Serial port is in use by another connection'}
              : data.failure));
          else {
-           try { resolve(JSON.parse(data.result)); }
+           try { const parsed=JSON.parse(data.result);succeeded=true;resolve(parsed); }
            catch(cause) { reject(hostFailure('core.internal',stage,'Invalid Rust result',cause)); }
          }
          return;
@@ -169,7 +180,11 @@ export async function runCore<T>(port:SerialPort|undefined,request:Record<string
  }finally{
    if(abort)opts.signal?.removeEventListener('abort',abort);
    if(worker){worker.onmessage=null;worker.terminate();}
-   try{await inFlight;await link?.close();}catch(cause){
+   try{
+     await inFlight;
+     if(succeeded && request.keepPortOpen===true && link?.isOpen)await link.retain();
+     else await link?.close();
+   }catch(cause){
      const cleanup=hostFailure('transport.close_failed','reset','Could not close the serial port',cause);
      if(!primary)throw cleanup;
      primary.cleanup ??= cleanup;

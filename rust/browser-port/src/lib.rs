@@ -19,11 +19,18 @@ pub fn usb() -> (u16, u16) {
     let id = unsafe { usb_id() };
     ((id >> 16) as u16, id as u16)
 }
-pub struct Port;
+pub struct Port {
+    /// true 时 Drop 不发 close_port：串口交给 JS 调用方继续用（Watcher 烧录后紧接着写参）。
+    retained: bool,
+}
 impl Port {
     pub fn open(rate: u32) -> io::Result<Self> {
         status(unsafe { open_port(rate) })?;
-        Ok(Self)
+        Ok(Self { retained: false })
+    }
+    /// 会话结束时保留串口不关；是否真正保留由 JS 侧按操作结果决定，失败时 JS 仍会关口。
+    pub fn retain(&mut self) {
+        self.retained = true;
     }
     pub fn set_baud_rate(&mut self, rate: u32) -> io::Result<()> {
         status(unsafe { change_rate(rate) })?;
@@ -59,6 +66,9 @@ impl Write for Port {
 }
 impl Drop for Port {
     fn drop(&mut self) {
+        if self.retained {
+            return;
+        }
         unsafe { close_port() };
     }
 }

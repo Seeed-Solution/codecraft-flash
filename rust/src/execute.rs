@@ -178,6 +178,7 @@ pub fn run(
         jobs,
         erase_padding,
         true,
+        false,
         start,
     )
 }
@@ -190,10 +191,13 @@ pub fn run_bytes(
     readback: bool,
     jobs: usize,
 ) -> Result<Outcome> {
-    run_bytes_with(plan, data, port, mode, readback, jobs, true)
+    run_bytes_with(plan, data, port, mode, readback, jobs, true, false)
 }
 
 /// 与 [`run_bytes`] 相同，可跳过写完后的 hard_reset（多段同会话的中间段用）。
+///
+/// `keep_port_open`：成功复位后保留串口给调用方（仅 Watcher + 浏览器生效，见 [`finish_session`]）。
+#[allow(clippy::too_many_arguments)]
 pub fn run_bytes_with(
     plan: &Plan,
     data: &[u8],
@@ -202,6 +206,7 @@ pub fn run_bytes_with(
     readback: bool,
     jobs: usize,
     after_reset: bool,
+    keep_port_open: bool,
 ) -> Result<Outcome> {
     let start = Instant::now();
     crate::diagnostics::stage("prepare", "Validate and prepare the firmware image");
@@ -216,6 +221,7 @@ pub fn run_bytes_with(
         jobs,
         false,
         after_reset,
+        keep_port_open,
         start,
     )
 }
@@ -226,6 +232,7 @@ pub fn run_bytes_segments(
     items: &[(Plan, &[u8])],
     port: &str,
     after_reset: bool,
+    keep_port_open: bool,
     jobs: usize,
 ) -> Result<Vec<Outcome>> {
     ensure!(!items.is_empty(), error::INVALID_REQUEST.failure());
@@ -417,18 +424,7 @@ pub fn run_bytes_segments(
         connection_retries = 0;
     }
     let reset_at = Instant::now();
-    if after_reset {
-        crate::diagnostics::stage("reset", "Reset the device");
-        crate::monitor::stage("reset", 0)?;
-        chip.wire.reset().with_context(|| error::RESET.failure())?;
-    } else {
-        crate::diagnostics::info(
-            "reset",
-            "reset.skipped",
-            None,
-            format_args!("afterReset=false; leave device in flasher stub/download"),
-        );
-    }
+    finish_session(&mut chip, after_reset, keep_port_open)?;
     crate::monitor::stage("done", 0)?;
     let reset_ms = milliseconds(reset_at);
     let elapsed_ms = milliseconds(start);
@@ -439,6 +435,64 @@ pub fn run_bytes_segments(
     Ok(outcomes)
 }
 
+/// 写入并校验成功后的收尾：按 `after_reset` 复位；Watcher 且调用方要求保口时保留串口。
+///
+/// 为什么要保口：Watcher 的 CH342 每次开口都会把应用复位一次（实测每次开口 boot_id 都变），
+/// 烧录后关口再由写参重新开口，等于刚拉起的应用又被复位，写参的第一条 `config.info` 就落在重启过程中。
+/// 复位完成后再把主机波特率切回 115200（应用控制台波特率），调用方拿到的是已启动的应用。
+///
+/// 只对 Watcher 且 `after_reset=true` 生效：其它板子行为不变；不复位时芯片还在 stub 里，保口没有意义。
+/// 失败路径不会走到这里，仍按原逻辑关口。
+fn finish_session(chip: &mut Chip, after_reset: bool, keep_port_open: bool) -> Result<()> {
+    if !after_reset {
+        crate::diagnostics::info(
+            "reset",
+            "reset.skipped",
+            None,
+            format_args!("afterReset=false; leave device in flasher stub/download"),
+        );
+        return Ok(());
+    }
+    crate::diagnostics::stage("reset", "Reset the device");
+    crate::monitor::stage("reset", 0)?;
+    let retain = keep_port_open && chip.wire.watcher;
+    // 必须先复位再切主机波特率：复位第一步要给 stub 发 set_reg 命令，此时 stub 还在烧录波特率上，
+    // 主机若先切到 115200 就和 stub 对不上、命令超时。复位后芯片跑的是应用（115200），再切主机侧即可，
+    // 不需要再通知 stub。
+    chip.wire.reset().with_context(|| error::RESET.failure())?;
+    if retain {
+        // 浏览器没有 setBaudRate 时这里是 close/open，应用可能因此再被复位一次；调用方写参会重发
+        // config.info 兜住这种情况。切换失败不能让已经成功的烧录整体报错，只记录；JS 侧发现波特率
+        // 不一致时会在下次开口时重新开口。
+        if let Err(e) = chip.wire.host_baud(115200) {
+            crate::diagnostics::retry(
+                "reset",
+                "reset.host_baud_failed",
+                None,
+                format_args!("烧录成功，但主机波特率切回 115200 失败，调用方将重新开口：{e}"),
+            );
+        }
+    }
+    if retain {
+        chip.wire.retain_port();
+        crate::diagnostics::info(
+            "reset",
+            "reset.port_retained",
+            None,
+            format_args!(
+                "Watcher 已复位，串口保持打开（115200，DTR/RTS 释放），由调用方写参后关闭"
+            ),
+        );
+    } else if keep_port_open {
+        crate::diagnostics::info(
+            "reset",
+            "reset.port_retain_ignored",
+            None,
+            format_args!("keepPortOpen 仅对 Watcher 生效，本设备按原逻辑关口"),
+        );
+    }
+    Ok(())
+}
 #[allow(clippy::too_many_arguments)]
 fn execute_bytes(
     plan: &Plan,
@@ -449,6 +503,7 @@ fn execute_bytes(
     jobs: usize,
     erase_padding: bool,
     after_reset: bool,
+    keep_port_open: bool,
     start: Instant,
 ) -> Result<Outcome> {
     let p = profile(&plan.target)?;
@@ -705,18 +760,7 @@ fn execute_bytes(
     }
     let readback_ms = if readback { milliseconds(at) } else { 0. };
     let at = Instant::now();
-    if after_reset {
-        crate::diagnostics::stage("reset", "Reset the device");
-        crate::monitor::stage("reset", 0)?;
-        chip.wire.reset().with_context(|| error::RESET.failure())?;
-    } else {
-        crate::diagnostics::info(
-            "reset",
-            "reset.skipped",
-            None,
-            format_args!("afterReset=false; leave device in flasher stub/download"),
-        );
-    }
+    finish_session(&mut chip, after_reset, keep_port_open)?;
     crate::monitor::stage("done", 0)?;
     Ok(Outcome {
         status: "verified",
