@@ -1,5 +1,5 @@
 import {hostFailure, invalidManifest} from './errors.js';
-import {hasFactoryLayout,imageSha256} from './factory.js';
+import {hasFactoryLayout,imageSha256,segmentImageOk} from './factory.js';
 import {espProfile, resolveBoardVariant, type EspProfile, type TargetID} from './targets.js';
 export type ProgrammingBaud = EspProfile['bauds'][number];
 export interface Region { offset: number; length: number }
@@ -128,10 +128,15 @@ export async function verifyArtifact(plan: ReturnType<typeof buildPlan>, bytes: 
     throw hostFailure('image.size_mismatch','prepare','Image size mismatch');
   if (await imageSha256(bytes) !== plan.sha256)
     throw hostFailure('image.sha256_mismatch','prepare','Firmware SHA-256 mismatch');
-  // 仅「address===0 + full-image」厂测合并包才校验 boot/分区表/app 布局。
-  // Muse flashSegments 的 @0 boot 段是 selected-ranges，只验 size/sha，不要求像整包。
-  if (plan.address !== 0 || plan.writePolicy !== 'full-image') return;
   const board = espProfile(plan.target);
-  if (!hasFactoryLayout(bytes,board.layoutBytes,board.chipId,board.bootOffset))
-    throw hostFailure('image.factory_layout_mismatch','prepare','Expected a merged factory BIN containing a partition table and application');
+  // 仅「address===0 + full-image」厂测合并包才校验 boot/分区表/app 布局。
+  // Muse flashSegments 的 @0 boot 段是 selected-ranges，不要求像整包，但仍须是合法 boot 镜像。
+  if (plan.address === 0 && plan.writePolicy === 'full-image') {
+    if (!hasFactoryLayout(bytes,board.layoutBytes,board.chipId,board.bootOffset))
+      throw hostFailure('image.factory_layout_mismatch','prepare','Expected a merged factory BIN containing a partition table and application');
+    return;
+  }
+  // 应用区若不是 ESP 镜像，写进去 MD5 仍可能一致，页面会误报成功。非法段在连设备前拒绝。
+  if (!segmentImageOk(bytes, plan.address, board.chipId, board.bootOffset))
+    throw hostFailure('image.factory_layout_mismatch','prepare','Segment is not a valid bootloader, partition table or application image');
 }

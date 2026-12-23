@@ -1,5 +1,5 @@
 import {hostFailure} from './errors.js';
-import {imageSha256} from './factory.js';
+import {imageSha256, segmentImageOk} from './factory.js';
 import {
   flashSegmentsCore,
   type FlashOptions,
@@ -133,6 +133,9 @@ export async function flashSegments(
     });
     // 提前 buildPlan，非法地址/越界在连口前失败。
     buildPlan(manifest);
+    // 应用段不是 ESP 镜像时直接拒绝，避免写完后 MD5 一致却显示安装成功。
+    if (!segmentImageOk(data, seg.address, profile.chipId, profile.bootOffset))
+      throw hostFailure('image.factory_layout_mismatch', 'prepare', `segment[${i}] is not a valid bootloader, partition table or application image`);
     prepared.push({manifest, data});
     totalBytes += data.length;
   }
