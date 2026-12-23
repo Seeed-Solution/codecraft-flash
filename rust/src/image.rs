@@ -132,12 +132,36 @@ pub(crate) fn validate(image: &[u8], p: &Plan) -> Result<()> {
         error::IMAGE_SHA256.failure()
     );
     // 仅 address==0 且 full-image 的厂测合并包才要求 boot/分区表/app 布局。
-    // Muse 多段里 @0 的 bootloader 走 selected-ranges，只验 size/sha，避免误拒。
+    // Muse 多段里 @0 的 bootloader 走 selected-ranges，不要求像整包。
     let need_factory = p.address == 0 && p.write_policy == "full-image";
     if need_factory && !factory(image, board.layout_bytes, &board, None) {
         return Err(error::IMAGE_FACTORY.failure().into());
     }
+    // 应用区不是 ESP 镜像时，写入后的 MD5 仍可能一致，主机会误报安装成功。
+    if !need_factory && !segment_image_ok(image, p.address, board.chip_id, board.boot_offset) {
+        return Err(error::IMAGE_FACTORY.failure().into());
+    }
     Ok(())
+}
+
+/// 分段地址对应的内容检查。ota/phy/nvs 等数据段没有镜像头，保持放行。
+/// 0x10000 既可能是 Muse 分区表，也可能是厂测应用。
+fn segment_image_ok(data: &[u8], address: usize, chip: u16, boot_offset: usize) -> bool {
+    let image = header(data, 0, chip);
+    let table = data.len() >= 32 && data[0] == 0xaa && data[1] == 0x50;
+    if address == boot_offset {
+        return image;
+    }
+    if address == 0x8000 {
+        return table;
+    }
+    if address == 0x10000 {
+        return table || image;
+    }
+    if matches!(address, 0x20000 | 0x90000 | 0x110000) {
+        return image;
+    }
+    true
 }
 /// One independently replayable compressed NOR write.
 pub struct Chunk {
@@ -264,8 +288,10 @@ mod tests {
 
     #[test]
     fn validate_skips_factory_layout_for_selected_ranges_at_zero() {
-        // Muse @0 boot 段：非整包，selected-ranges 只验 size/sha。
-        let data = vec![0xabu8; 4096];
+        // Muse @0 boot 段：非整包，不要求分区表，但仍须是合法 boot 镜像。
+        let mut data = vec![0u8; 4096];
+        data[0] = 0xe9;
+        data[12] = 9;
         let sha = hex::encode(Sha256::digest(&data));
         let manifest = serde_json::json!({
             "version":1,"target":"esp-idf/reterminal-e1001","format":"esp32s3-factory-bin",
@@ -309,5 +335,45 @@ mod tests {
         let p_sha = crate::plan::parse(&serde_json::to_vec(&bad_sha).unwrap()).unwrap();
         let e_sha = error::FlashError::classify(&validate(&data, &p_sha).unwrap_err());
         assert_eq!(e_sha.code, "image.sha256_mismatch");
+    }
+
+    fn plan_at(address: usize, data: &[u8], policy: &str) -> crate::plan::Plan {
+        let sha = hex::encode(Sha256::digest(data));
+        let mut manifest = serde_json::json!({
+            "version":1,"target":"esp-idf/reterminal-e1001","format":"esp32s3-factory-bin",
+            "address":address,"sizeBytes":data.len(),"sha256":sha,"baud":115200,
+            "writePolicy":policy,"erasePolicy":"touched-sectors"
+        });
+        if policy == "selected-ranges" {
+            manifest["ranges"] = serde_json::json!([{"offset":0,"length":data.len()}]);
+        }
+        crate::plan::parse(&serde_json::to_vec(&manifest).unwrap()).unwrap()
+    }
+
+    #[test]
+    fn reject_non_image_app_at_e1001_slot() {
+        // 没有 0xE9 头的短文件不能写进 0x90000。size/sha 通过也不能放行。
+        let junk = vec![0x5au8; 809];
+        let err = validate(&junk, &plan_at(0x90000, &junk, "selected-ranges")).unwrap_err();
+        assert_eq!(
+            error::FlashError::classify(&err).code,
+            "image.factory_layout_mismatch"
+        );
+
+        let mut app = vec![0u8; 4096];
+        app[0] = 0xe9;
+        app[12] = 9;
+        validate(&app, &plan_at(0x90000, &app, "selected-ranges")).unwrap();
+
+        let mut table = vec![0u8; 4096];
+        table[0] = 0xaa;
+        table[1] = 0x50;
+        validate(&table, &plan_at(0x8000, &table, "selected-ranges")).unwrap();
+        validate(&table, &plan_at(0x10000, &table, "selected-ranges")).unwrap();
+        validate(&app, &plan_at(0x10000, &app, "selected-ranges")).unwrap();
+
+        // ota 数据段没有镜像头，不能按应用镜像拒绝。
+        let ota = vec![0x01u8; 4096];
+        validate(&ota, &plan_at(0x17000, &ota, "selected-ranges")).unwrap();
     }
 }

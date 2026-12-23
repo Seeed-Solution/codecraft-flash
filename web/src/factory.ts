@@ -20,6 +20,21 @@ export function hasFactoryLayout(bytes: Uint8Array, layoutBytes: number, chipId=
   return false;
 }
 
+/**
+ * 分段写入时，按芯片地址判断这一段是不是合法的 boot / 分区表 / 应用镜像。
+ * ota、phy、nvs 等数据段没有镜像头，不能按应用镜像拒绝。
+ * 0x10000 既可能是 Muse 分区表，也可能是厂测应用，两种头都接受。
+ */
+export function segmentImageOk(bytes: Uint8Array, address: number, chipId: number, bootOffset: number): boolean {
+  const image = bytes.length >= 24 && bytes[0] === 0xe9 && (bytes[12] | (bytes[13] << 8)) === chipId;
+  const table = bytes.length >= 32 && bytes[0] === 0xaa && bytes[1] === 0x50;
+  if (address === bootOffset) return image;
+  if (address === 0x8000) return table;
+  if (address === 0x10000) return table || image;
+  if (address === 0x20000 || address === 0x90000 || address === 0x110000) return image;
+  return true;
+}
+
 export async function imageSha256(bytes: Uint8Array<ArrayBuffer>): Promise<string> {
   if (!globalThis.crypto?.subtle) throw hostFailure('core.unavailable','prepare','Web Crypto is unavailable');
   try {
