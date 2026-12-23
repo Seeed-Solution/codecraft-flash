@@ -249,13 +249,19 @@ func BuildPlan(m Manifest) (Plan, error) {
 	m.Variant = resolved
 	// address=0：厂测合并包，size 落在板型布局内；address≠0：应用/分区小包，须 4KiB 对齐且不越界。
 	sizeOK := false
+	// exceedsLayout 表示镜像本身合法但超出板型布局（设备放不下），与「安装包损坏」区分：
+	// 前者返回 flash.capacity_mismatch，Hub 才能展示「设备存储空间不足」而不是「安装包不完整」。
+	exceedsLayout := false
 	if m.Address == 0 {
 		sizeOK = m.SizeBytes >= 24 && m.SizeBytes <= profile.LayoutBytes
+		exceedsLayout = m.SizeBytes > profile.LayoutBytes
 	} else {
 		end := m.Address + m.SizeBytes
 		sizeOK = m.Address%4096 == 0 && m.SizeBytes > 0 && end > m.Address && end <= profile.LayoutBytes
+		// 地址未对齐 / size 非正 / 加法溢出仍属非法 manifest，不算容量问题。
+		exceedsLayout = m.Address%4096 == 0 && m.SizeBytes > 0 && end > m.Address && end > profile.LayoutBytes
 	}
-	if m.Version != 1 || profile.Driver != "esp-rom" || !profile.validVariant(m.Variant) || m.Format != profile.Format || m.ErasePolicy != "touched-sectors" || !sizeOK || !hexDigest.MatchString(m.SHA256) || !slices.Contains(profile.Bauds, m.Baud) {
+	if m.Version != 1 || profile.Driver != "esp-rom" || !profile.validVariant(m.Variant) || m.Format != profile.Format || m.ErasePolicy != "touched-sectors" || !(sizeOK || exceedsLayout) || !hexDigest.MatchString(m.SHA256) || !slices.Contains(profile.Bauds, m.Baud) {
 		return Plan{}, invalidManifest("unsupported or invalid image manifest")
 	}
 	// quick-upgrade 依赖厂测分区表，仅允许 address=0。
@@ -313,6 +319,10 @@ func BuildPlan(m Manifest) (Plan, error) {
 		p.Ranges = append(p.Ranges, EraseRange{r, ((end + 4095) / 4096) * 4096})
 		p.WriteBytes += r.Length
 		previous = end
+	}
+	// 其它字段全部合法，唯独镜像超出板型布局：此时才返回容量不足。
+	if exceedsLayout {
+		return Plan{}, hostError("flash.capacity_mismatch", "prepare", "Image exceeds the board flash layout", nil)
 	}
 	return p, nil
 }

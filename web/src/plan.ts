@@ -60,10 +60,17 @@ export function buildPlan(input: unknown) {
   if (m.erasePolicy !== 'touched-sectors') throw invalidManifest('Unsupported erase policy');
   // address=0：厂测合并包；address≠0：应用/分区小包，须 4KiB 对齐且不越出板型布局。
   if (!Number.isSafeInteger(m.address) || m.address < 0) throw invalidManifest('Invalid flash address');
+  // 「镜像超出板型布局」是设备放不下（flash.capacity_mismatch），不是安装包损坏（manifest.invalid）。
+  // Hub 会把这两个码映射成不同文案，混用会让用户看到「安装包不完整」的误导提示。
+  // 因此只记录 oversize，等其它字段都校验通过后在函数末尾再抛；其它字段本身非法时仍报 manifest.invalid。
+  let oversize = false;
   if (m.address === 0) {
-    if (!integer(m.sizeBytes,24,profile.layoutBytes)) throw invalidManifest('Invalid image size or SHA-256');
+    if (Number.isSafeInteger(m.sizeBytes) && m.sizeBytes > profile.layoutBytes) oversize = true;
+    else if (!integer(m.sizeBytes,24,profile.layoutBytes)) throw invalidManifest('Invalid image size or SHA-256');
   } else {
-    if (m.address % sector !== 0 || !integer(m.sizeBytes,1,profile.layoutBytes - m.address))
+    if (m.address % sector !== 0) throw invalidManifest('Non-zero flash address must be sector-aligned and inside the layout');
+    if (Number.isSafeInteger(m.sizeBytes) && m.sizeBytes >= 1 && m.sizeBytes > profile.layoutBytes - m.address) oversize = true;
+    else if (!integer(m.sizeBytes,1,profile.layoutBytes - m.address))
       throw invalidManifest('Non-zero flash address must be sector-aligned and inside the layout');
   }
   if (m.address !== 0 && m.writePolicy === 'quick-upgrade') throw invalidManifest('quick-upgrade requires address 0');
@@ -98,6 +105,9 @@ export function buildPlan(input: unknown) {
     previousEnd = end;
     return { offset:r.offset, length:r.length, eraseEnd:Math.ceil(end/sector)*sector };
   });
+  // 其它字段全部合法，唯独镜像超出板型布局：此时才返回容量不足，供 Hub 展示「设备存储空间不足」。
+  if (oversize)
+    throw hostFailure('flash.capacity_mismatch','prepare',`Image (${m.sizeBytes} bytes at ${m.address}) exceeds the ${profile.layoutBytes}-byte flash layout of ${m.target}`);
   return {target:m.target, ...(variant ? {variant} : {}), address:m.address, sizeBytes:m.sizeBytes, baud:m.baud, sha256:m.sha256, writePolicy:m.writePolicy,
     writeBytes:ranges.reduce((n,r)=>n+r.length,0),rangeBytes,blockBytes,maxRetries,ranges};
 }

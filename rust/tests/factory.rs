@@ -210,6 +210,46 @@ fn invalid_input_types_and_numeric_normalization() {
     m["baud"] = json!(115200.0);
     assert!(valid(&m));
 }
+// 镜像超出板型布局 = 设备放不下 → flash.capacity_mismatch；其它非法 manifest 仍是 manifest.invalid。
+#[test]
+fn oversize_image_is_capacity_mismatch() {
+    // wio-tracker-l2 的布局上限为 16 MiB（与 sizeBytes=67108864 被拒的用例同一目标）
+    let layout = 16 * 1024 * 1024u64;
+    let code = |patch: &[(&str, Value)]| -> Option<&'static str> {
+        let mut m = manifest();
+        for (k, v) in patch {
+            m[*k] = v.clone();
+        }
+        plan::parse(&serde_json::to_vec(&m).unwrap())
+            .err()
+            .map(|e| e.code)
+    };
+    assert_eq!(code(&[("sizeBytes", json!(layout))]), None);
+    assert_eq!(
+        code(&[("sizeBytes", json!(layout + 1))]),
+        Some("flash.capacity_mismatch")
+    );
+    assert_eq!(
+        code(&[("sizeBytes", json!(33u64 << 20))]),
+        Some("flash.capacity_mismatch")
+    );
+    assert_eq!(
+        code(&[("address", json!(4096)), ("sizeBytes", json!(layout))]),
+        Some("flash.capacity_mismatch")
+    );
+    // 以下都不是「放不下」，必须继续是 manifest.invalid
+    for patch in [
+        vec![("address", json!(100)), ("sizeBytes", json!(layout))],
+        vec![("sizeBytes", json!(23))],
+        vec![
+            ("sizeBytes", json!(layout + 1)),
+            ("sha256", json!("x".repeat(64))),
+        ],
+        vec![("sizeBytes", json!(layout + 1)), ("baud", json!(12345))],
+    ] {
+        assert_eq!(code(&patch), Some("manifest.invalid"), "{patch:?}");
+    }
+}
 #[test]
 fn archived_and_current_factory_release() {
     for v in [1, 2] {
