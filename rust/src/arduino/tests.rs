@@ -111,3 +111,88 @@ fn native_wio_one_block_matches_stock_monitor_commands_and_full_readback() {
     assert!(p.steps.is_empty());
     assert_eq!(receipt["programmedBytes"], 8192);
 }
+
+/// 生成 Intel HEX：每段 (起始地址, 数据)，每行 16 字节；跨 64 KiB 时插入 04 扩展线性地址记录。
+fn ihex(segments: &[(usize, &[u8])]) -> Vec<u8> {
+    let record = |kind: u8, addr: u16, data: &[u8]| {
+        let mut r = vec![data.len() as u8, (addr >> 8) as u8, addr as u8, kind];
+        r.extend_from_slice(data);
+        let sum = r.iter().fold(0u8, |a, b| a.wrapping_add(*b));
+        r.push(sum.wrapping_neg());
+        format!(":{}\n", hex::encode_upper(r))
+    };
+    let mut out = String::new();
+    let mut upper = 0usize;
+    for (start, data) in segments {
+        for (i, chunk) in data.chunks(16).enumerate() {
+            let at = start + i * 16;
+            if at >> 16 != upper {
+                upper = at >> 16;
+                out.push_str(&record(4, 0, &(upper as u16).to_be_bytes()));
+            }
+            out.push_str(&record(0, at as u16, chunk));
+        }
+    }
+    out.push_str(&record(1, 0, &[]));
+    out.into_bytes()
+}
+fn code(result: anyhow::Result<Image>) -> Option<&'static str> {
+    result
+        .err()
+        .map(|e| e.downcast_ref::<crate::error::FlashError>().unwrap().code)
+}
+// 超出物理 Flash 的合法镜像 → flash.capacity_mismatch；包本身有问题 → 仍是 arduino.image_invalid。
+#[test]
+fn grove_oversize_hex_is_capacity_mismatch_but_bad_hex_stays_image_invalid() {
+    let app = vec![0x0c; 0x7e00];
+    let boot = vec![0x11; 0x200];
+    let big = vec![0x0c; 64 * 1024];
+    let grove = |file: &[u8]| code(Image::parse(Board::Grove, file));
+    // 应用区恰好写满 31.5 KiB：仍可烧录
+    assert_eq!(grove(&ihex(&[(0, &app)])), None);
+    // E16 测试固件同款：0~64 KiB 连续数据（会先经过 0x7E00 引导区再越过 32 KiB）
+    assert_eq!(grove(&ihex(&[(0, &big)])), Some("flash.capacity_mismatch"));
+    // 只在 32 KiB 之外多出一行
+    assert_eq!(
+        grove(&ihex(&[(0, &app), (0x8000, &[1, 2, 3])])),
+        Some("flash.capacity_mismatch")
+    );
+    // 04 扩展地址写到 0x10000 之后
+    assert_eq!(
+        grove(&ihex(&[(0, &[0x0c, 0x94]), (0x10000, &[1])])),
+        Some("flash.capacity_mismatch")
+    );
+    // 以下行为不变：未裁剪 Optiboot 的 with_bootloader.hex、HEX 损坏、缺少复位向量
+    assert_eq!(
+        grove(&ihex(&[(0, &app), (0x7e00, &boot)])),
+        Some("arduino.image_invalid")
+    );
+    let mut corrupt = ihex(&[(0, &big)]);
+    corrupt[10] = if corrupt[10] == b'0' { b'1' } else { b'0' };
+    assert_eq!(grove(&corrupt), Some("arduino.image_invalid"));
+    assert_eq!(
+        grove(&ihex(&[(0x100, &big)])),
+        Some("arduino.image_invalid")
+    );
+    assert_eq!(
+        grove(b":020000000C945E\n:00000001FF\n:00000001FF"),
+        Some("arduino.image_invalid")
+    );
+}
+#[test]
+fn wio_oversize_bin_is_capacity_mismatch_but_bad_vector_stays_image_invalid() {
+    let wio = |len: usize, valid: bool| {
+        let mut bin = vec![0x31; len];
+        if valid {
+            bin[..4].copy_from_slice(&0x20030000u32.to_le_bytes());
+            bin[4..8].copy_from_slice(&0x4101u32.to_le_bytes());
+        }
+        code(Image::parse(Board::Wio, &bin))
+    };
+    assert_eq!(wio(0x7c000, true), None);
+    assert_eq!(wio(0x7c001, true), Some("flash.capacity_mismatch"));
+    assert_eq!(wio(1024 * 1024, true), Some("flash.capacity_mismatch"));
+    assert_eq!(wio(0x7c001, false), Some("arduino.image_invalid"));
+    // 不足 8 字节连向量表都放不下
+    assert_eq!(wio(7, false), Some("arduino.image_invalid"));
+}
