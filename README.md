@@ -58,13 +58,14 @@ The [usage guide](docs/usage/README.md) covers the browser test page, installati
 
 ## Device coverage
 
-The SDK provides 13 generic chip targets and eight named ESP32-S3 board profiles. Select the named board when available. For a generic board, select the exact chip (for example `esp/esp32c3`) and its unsigned, unencrypted merged NOR image. The core checks ROM identity, partition layout and physical flash size before writing. Board USB wiring and reliable baud rates require board-specific testing.
+The SDK provides 13 generic chip targets and nine named board profiles: eight ESP32-S3 boards and reTerminal D1001 on ESP32-P4. Select the named board when available. For a generic board, select the exact chip (for example `esp/esp32c3`) and its unsigned, unencrypted merged NOR image. The core checks ROM identity, partition layout and physical flash size before writing. Board USB wiring and reliable baud rates require board-specific testing.
 
 | Chip targets | Go and Web adapter | Physical acceptance |
 | --- | --- | --- |
 | ESP32-S3 | Implemented | Go and Chrome full flash on Sticky, Watcher, L2 and E1001. [Quick upgrade and reader-state recovery on Sticky](docs/benchmarks/sticky-esp-family-regression.json). |
+| ESP32-P4 | Implemented | Go CLI full flash, byte readback and post-flash configuration on reTerminal D1001, using both `esp/esp32p4` and `esp-idf/reterminal-d1001`. Measured flash is 32 MiB. Chrome acceptance is pending. |
 | ESP32, ESP32-C2/C3/C5/C6/C61 | Implemented | Pending for these chips |
-| ESP32-H2/H21/H4, ESP32-P4, ESP32-S2/S31 | Implemented | Pending for these chips |
+| ESP32-H2/H21/H4, ESP32-S2/S31 | Implemented | Pending for these chips |
 
 All 13 generic targets passed a simulated ROM write, device MD5 and byte readback using the WebAssembly core. P4 selects the stub by silicon revision. The pinned C2 stub supports revisions after ECO0. A detected C2 ECO0 requires a ROM-only tool. See the [target catalog](go/targets.json) and [physical measurements](docs/benchmarks/README.md). Watcher uses its bottom USB-C ESP interface. SenseCAP Indicator requires an explicit `dx` or `gx` variant. Application configuration requires the firmware's own protocol support.
 

@@ -58,13 +58,14 @@ bash scripts/build-native.sh
 
 ## 设备覆盖范围
 
-SDK 提供 13 个通用芯片目标和 8 个 ESP32-S3 板型配置。有板型时优先选板型；通用板选择准确的芯片目标（如 `esp/esp32c3`）和对应的未签名、未加密 NOR 合并固件。内核在写入前核对 ROM 身份、分区布局及实际 Flash 容量。USB 接线和稳定波特率需要按板型验证。
+SDK 提供 13 个通用芯片目标和 9 个板型配置：8 个 ESP32-S3 板型，以及 ESP32-P4 的 reTerminal D1001。有板型时优先选板型；通用板选择准确的芯片目标（如 `esp/esp32c3`）和对应的未签名、未加密 NOR 合并固件。内核在写入前核对 ROM 身份、分区布局及实际 Flash 容量。USB 接线和稳定波特率需要按板型验证。
 
 | 芯片目标 | Go 与 Web 适配 | 真机验收 |
 | --- | --- | --- |
 | ESP32-S3 | 已适配 | Sticky、Watcher、L2、E1001 已通过 Go 和 Chrome 全刷。[Sticky 快速升级与阅读进度验收](docs/benchmarks/sticky-esp-family-regression.json)。 |
+| ESP32-P4 | 已适配 | reTerminal D1001 已用 Go CLI 完成全刷、逐字节读回和烧录后写参，通用目标 `esp/esp32p4` 与专属目标 `esp-idf/reterminal-d1001` 都通过。实测 Flash 为 32 MiB。Chrome 真机验收待补。 |
 | ESP32、ESP32-C2/C3/C5/C6/C61 | 已适配 | 待这些芯片的真机验证 |
-| ESP32-H2/H21/H4、ESP32-P4、ESP32-S2/S31 | 已适配 | 待这些芯片的真机验证 |
+| ESP32-H2/H21/H4、ESP32-S2/S31 | 已适配 | 待这些芯片的真机验证 |
 
 13 个通用目标均已用 WASM 内核通过模拟 ROM 写入、设备 MD5 和逐字节读回。P4 按芯片修订版选择 stub。固定版本的 C2 stub 支持 ECO0 之后的修订版，C2 ECO0 需使用 ROM 烧录工具。详见[目标清单](go/targets.json)和[真机实测](docs/benchmarks/README.zh_CN.md)。Watcher 使用底部 USB-C 的 ESP 接口。SenseCAP Indicator 需要选择 `dx` 或 `gx` 变体。应用配置需要固件实现相应协议。
 
