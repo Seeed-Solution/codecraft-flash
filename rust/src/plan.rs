@@ -2,7 +2,7 @@
 //! - `ranges[].offset` / `ranges[].length`：相对输入 BIN/app 文件的字节偏移。
 //! - `Plan.address`：写入芯片的起始绝对地址；芯片写地址 = address + file_offset。
 //! - address=0 且厂测形态：保持合并厂测 BIN 校验；address≠0：应用区/分区小包，跳过厂测布局。
-use crate::error::{FlashError, MANIFEST};
+use crate::error::{FlashError, CAPACITY, MANIFEST};
 use anyhow::{bail, ensure, Context, Result};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -363,10 +363,7 @@ fn deployment(doc: Value) -> Result<Value> {
 /// 解析 Hub `flash_address`（如 `0x0` / `0x90000`）为芯片绝对字节地址。
 fn parse_flash_address(raw: &str) -> Result<usize> {
     let s = raw.trim();
-    let n = if let Some(hex) = s
-        .strip_prefix("0x")
-        .or_else(|| s.strip_prefix("0X"))
-    {
+    let n = if let Some(hex) = s.strip_prefix("0x").or_else(|| s.strip_prefix("0X")) {
         usize::from_str_radix(hex, 16)?
     } else {
         s.parse::<usize>()?
@@ -378,8 +375,29 @@ fn parse_flash_address(raw: &str) -> Result<usize> {
 /// assert!(mcu_esptool::plan::parse(b"{}").is_err());
 /// ```
 pub fn parse(bytes: &[u8]) -> Result<Plan, FlashError> {
-    parse_document(bytes).map_err(|_| MANIFEST.failure_in("prepare"))
+    parse_document(bytes).map_err(|e| {
+        // 镜像超出板型布局属于「设备放不下」，单独返回容量不足码；
+        // 其余校验失败统一为 manifest.invalid，且不向外泄露内部诊断细节。
+        if e.is::<ExceedsLayout>() {
+            CAPACITY.failure_in("prepare")
+        } else {
+            MANIFEST.failure_in("prepare")
+        }
+    })
 }
+
+/// 镜像大小超出板型布局的内部标记错误。
+///
+/// 只在 manifest 其它字段都合法时才产生：这样「安装包本身损坏」仍报 manifest.invalid，
+/// 只有「包是好的但设备放不下」才报 flash.capacity_mismatch，Hub 才能展示正确文案。
+#[derive(Debug)]
+struct ExceedsLayout;
+impl std::fmt::Display for ExceedsLayout {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("image exceeds the board flash layout")
+    }
+}
+impl std::error::Error for ExceedsLayout {}
 
 /// 有 variants 时缺省：优先 gx（Indicator 产品默认），否则取列表第一项。
 fn default_board_variant(p: &Profile) -> Option<String> {
@@ -424,11 +442,22 @@ fn parse_document(bytes: &[u8]) -> Result<Plan> {
                 .checked_add(m.size_bytes)
                 .is_some_and(|end| end <= p.layout_bytes)
     };
+    // 大小是否超出布局：address=0 看整包；address≠0 须先 4KiB 对齐，再看 address+size 是否越界。
+    // 地址未对齐、size 为 0 等仍属于非法 manifest，不算容量问题。
+    let exceeds_layout = if m.address == 0 {
+        m.size_bytes > p.layout_bytes
+    } else {
+        m.address % 4096 == 0
+            && m.size_bytes > 0
+            && m.address
+                .checked_add(m.size_bytes)
+                .is_some_and(|end| end > p.layout_bytes)
+    };
     ensure!(
         m.version == 1
             && m.format == p.format
             && m.erase_policy == "touched-sectors"
-            && size_ok
+            && (size_ok || exceeds_layout)
             && p.bauds.contains(&m.baud)
             && m.sha256.len() == 64
             && m.sha256
@@ -506,6 +535,10 @@ fn parse_document(bytes: &[u8]) -> Result<Plan> {
         });
         prev = end;
         write_bytes += r.length;
+    }
+    // 其它字段全部合法，唯独镜像超出板型布局：此时才返回容量不足（见 ExceedsLayout）。
+    if exceeds_layout {
+        return Err(ExceedsLayout.into());
     }
     Ok(Plan {
         config: m.config,

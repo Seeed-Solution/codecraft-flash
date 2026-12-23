@@ -82,6 +82,35 @@ test('Physical size mismatch stops before erase or write',async t=>{
   await assert.rejects(flash(fake.port,manifest(p),image),/capacity mismatch/);
   assert.equal(fake.writes(),0);
 });
+// 镜像超出板型布局 = 设备放不下，Hub 要展示「设备存储空间不足」；
+// 而安装包本身损坏（sha/地址/大小过小等）仍须是 manifest.invalid，两者不能混用。
+const failureCode=fn=>{try{fn();}catch(e){return e instanceof FlashError?e.code:`non-FlashError:${e}`;}return 'no-error';};
+test('Oversize image reports flash.capacity_mismatch, other bad manifests stay manifest.invalid',()=>{
+  for(const p of targets){
+    const m=manifest(p);
+    // address=0：恰好超出 1 字节、以及 Sticky 测试固件那样的 33 MiB
+    assert.equal(failureCode(()=>buildPlan({...m,sizeBytes:p.layoutBytes+1})),'flash.capacity_mismatch',p.id);
+    assert.equal(failureCode(()=>buildPlan({...m,sizeBytes:33*1048576})),'flash.capacity_mismatch',p.id);
+    // 恰好等于布局上限仍合法
+    assert.equal(failureCode(()=>buildPlan({...m,sizeBytes:p.layoutBytes})),'no-error',p.id);
+    // address≠0：4KiB 对齐但 address+size 越界
+    assert.equal(failureCode(()=>buildPlan({...m,address:4096,sizeBytes:p.layoutBytes})),'flash.capacity_mismatch',p.id);
+    // 以下都不是「放不下」，必须继续报 manifest.invalid
+    assert.equal(failureCode(()=>buildPlan({...m,address:100,sizeBytes:p.layoutBytes})),'manifest.invalid',p.id);
+    assert.equal(failureCode(()=>buildPlan({...m,sizeBytes:23})),'manifest.invalid',p.id);
+    assert.equal(failureCode(()=>buildPlan({...m,sizeBytes:p.layoutBytes+0.5})),'manifest.invalid',p.id);
+    assert.equal(failureCode(()=>buildPlan({...m,sizeBytes:p.layoutBytes+1,sha256:'x'.repeat(64)})),'manifest.invalid',p.id);
+    assert.equal(failureCode(()=>buildPlan({...m,sizeBytes:p.layoutBytes+1,baud:12345})),'manifest.invalid',p.id);
+  }
+});
+test('Sticky oversize image stops at prepare with capacity code before touching the device',async()=>{
+  const p=targets.find(x=>x.id.endsWith('reterminal-sticky'));
+  const fake=device(p,p.physicalBytes/1048576);
+  const err=await flash(fake.port,{...manifest(p),sizeBytes:33*1048576},image).then(()=>null,e=>e);
+  assert.ok(err instanceof FlashError);
+  assert.equal(err.code,'flash.capacity_mismatch');assert.equal(err.stage,'prepare');
+  assert.equal(fake.writes(),0);
+});
 test('Reject conflicting SKU, variant, high speed and application-only input',async()=>{
   const p=targets.find(x=>x.id.endsWith('sensecap-indicator'));
   const m=manifest(p);
