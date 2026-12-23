@@ -447,7 +447,7 @@ fn parse_document(bytes: &[u8]) -> Result<Plan> {
     let exceeds_layout = if m.address == 0 {
         m.size_bytes > p.layout_bytes
     } else {
-        m.address % 4096 == 0
+        m.address.is_multiple_of(4096)
             && m.size_bytes > 0
             && m.address
                 .checked_add(m.size_bytes)
