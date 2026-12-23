@@ -21,6 +21,27 @@
     "defaultBaud": 115200
   },
   {
+    "id": "esp-idf/reterminal-d1001",
+    "source": "devices/reterminal-d1001/targets/target.json",
+    "driver": "esp-rom",
+    "chip": "ESP32-P4",
+    "chipId": 18,
+    "bootOffset": 8192,
+    "format": "esp32p4-factory-bin",
+    "layoutBytes": 33554432,
+    "physicalBytes": 33554432,
+    "variants": [],
+    "skus": [],
+    "transport": "web-serial",
+    "bauds": [
+      115200,
+      230400,
+      460800,
+      921600
+    ],
+    "defaultBaud": 115200
+  },
+  {
     "id": "esp-idf/reterminal-e1001",
     "source": "devices/reterminal-e1001/targets/target.json",
     "driver": "esp-rom",

@@ -20,6 +20,7 @@
     "target": {
       "enum": [
         "esp-idf/respeaker-lite",
+        "esp-idf/reterminal-d1001",
         "esp-idf/reterminal-e1001",
         "esp-idf/reterminal-e1002",
         "esp-idf/reterminal-sticky",
@@ -63,7 +64,7 @@
       "type": "integer",
       "minimum": 0,
       "maximum": 33554432,
-      "description": "Absolute chip flash start address (e.g. E100x app region 0x90000); must be 4KiB-aligned. Factory-layout checks run only when address=0 AND writePolicy=full-image. Non-zero address or selected-ranges (Muse segments) skip factory layout — only size/sha apply. Never put this flash address into ranges.offset."
+      "description": "Absolute chip flash start address (e.g. E100x app region 0x90000); must be 4KiB-aligned. Factory-layout checks run only when address=0 AND writePolicy=full-image. Non-zero address or selected-ranges (Muse segments) skip factory layout \u2014 only size/sha apply. Never put this flash address into ranges.offset."
     },
     "sizeBytes": {
       "type": "integer",
@@ -165,7 +166,10 @@
       ],
       "properties": {
         "protocol": {
-          "enum": ["serial-json-v1", "serial-json-v2"]
+          "enum": [
+            "serial-json-v1",
+            "serial-json-v2"
+          ]
         },
         "app_id": {
           "type": "string",
@@ -367,6 +371,38 @@
           },
           "sizeBytes": {
             "maximum": 8388608
+          }
+        },
+        "not": {
+          "required": [
+            "variant"
+          ]
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "target": {
+            "const": "esp-idf/reterminal-d1001"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "format": {
+            "const": "esp32p4-factory-bin"
+          },
+          "baud": {
+            "enum": [
+              115200,
+              230400,
+              460800,
+              921600
+            ]
+          },
+          "sizeBytes": {
+            "maximum": 33554432
           }
         },
         "not": {
