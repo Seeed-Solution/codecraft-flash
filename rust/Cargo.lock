@@ -421,11 +421,11 @@ dependencies = [
 
 [[package]]
 name = "mcu-browser-port"
-version = "0.3.6"
+version = "0.3.7"
 
 [[package]]
 name = "mcu-esptool"
-version = "0.3.6"
+version = "0.3.7"
 dependencies = [
  "anyhow",
  "base64",
