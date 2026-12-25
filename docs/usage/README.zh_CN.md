@@ -170,6 +170,7 @@ Go 的 Rust 烧录、校验、识别和配置接口返回 `*flash.FlashError`。
 | `chip.mismatch` | 提示选择与当前芯片匹配的目标。 |
 | `chip.not_detected` | 首次连接时 ROM 一直没有应答：设备未进入下载模式、不是 ESP 芯片，或板子不支持自动复位。提示「未识别到可用设备」，不要回退 esptool。写入中途重连失败仍报 `transport.timeout`。 |
 | `transport.busy` | 串口已被占用（同页已打开，或其他程序占着）。提示关闭其他串口连接后重试。Web 端按 `port.open()` 抛出的 `InvalidStateError` / `NetworkError` 归类。 |
+| `transport.bridge_mismatch` | 串口的 USB 转串口芯片与目标板型不符，插件在打开串口前就拒绝。目前只有已知编号的板型做了绑定：`esp-idf/reterminal-e1001`（`1a86:7523`，CH340）、`esp-idf/reterminal-sticky`（`1a86:55d3`）——两者芯片和 Flash 容量相同，否则无法区分。提示「未识别到可用设备」，不要回退 esptool。局限：USB 编号只代表串口芯片、不代表板子，同样用 CH340 的 E1002、Indicator 仍无法与 E1001 区分。 |
 | `transport.open_failed` | 其它打不开串口的情况（权限、设备不存在等）。 |
 | `image.size_mismatch` | 核对 BIN 体积与清单 `sizeBytes`。 |
 | `image.sha256_mismatch` | 核对 BIN 与清单 SHA-256。 |

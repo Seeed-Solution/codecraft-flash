@@ -170,6 +170,7 @@ Go's Rust-backed flash, verify, probe and configure calls return a `*flash.Flash
 | `chip.mismatch` | Select the target matching the connected chip. |
 | `chip.not_detected` | The ESP ROM never answered the first connection: the device is not in download mode, is not an ESP chip, or the board cannot auto-reset into ROM. Report that no usable device was detected; do not fall back to esptool. A failed reconnect during a write still reports `transport.timeout`. |
 | `transport.busy` | The serial port is already in use (opened by this page or held by another program). Ask the user to close the other connection and retry. Web classifies `InvalidStateError` and `NetworkError` from `port.open()`. |
+| `transport.bridge_mismatch` | The port's USB serial bridge does not match the target profile, so the plugin refuses before opening the port. Profiles bind a USB VID/PID only where it is known: `esp-idf/reterminal-e1001` (`1a86:7523`, CH340) and `esp-idf/reterminal-sticky` (`1a86:55d3`), which share chip and flash size and would otherwise be indistinguishable. Report that no usable device was detected; do not fall back to esptool. Limit: the ids identify the bridge chip, not the board, so boards using the same CH340 (E1002, Indicator) still cannot be told apart from E1001. |
 | `transport.open_failed` | The port could not be opened for another reason, such as permissions or a missing device. |
 | `image.size_mismatch` | Check BIN length against manifest `sizeBytes`. |
 | `image.sha256_mismatch` | Check BIN against manifest SHA-256. |

@@ -28,15 +28,22 @@ async function expectFailure(port,code,stage,opts={}){
   assert.equal(logs.at(-1).failureCode,code);
 }
 
+/**
+ * Sticky 的真实 USB 串口芯片编号（与 targets 里绑定的一致）。
+ * 之所以不能返回空对象：Sticky 现已按 USB 编号绑定，空编号会先被当成错板拦截（transport.bridge_mismatch），
+ * 就走不到"板子对、但没进下载模式"这条 chip.not_detected 路径了。
+ */
+const stickyInfo=()=>({usbVendorId:profile.usb.usbVendorId,usbProductId:profile.usb.usbProductId});
+
 /** 不回任何字节的口：设备没进下载模式，或者根本不是 ESP。 */
 function silentPort(){
-  return {getInfo:()=>({}),async open(){this.readable=new ReadableStream({});},async close(){},
+  return {getInfo:stickyInfo,async open(){this.readable=new ReadableStream({});},async close(){},
     async setSignals(){},get writable(){return new WritableStream({write(){}});}};
 }
 /** 一直在吐应用日志、从不回 ROM 帧的口：跑着别家固件且没被复位进 ROM。 */
 function chattyPort(){
   let timer;
-  return {getInfo:()=>({}),
+  return {getInfo:stickyInfo,
     async open(){this.readable=new ReadableStream({start(c){
       timer=setInterval(()=>c.enqueue(new TextEncoder().encode('GxI (1234) app: heartbeat\r\n')),20);
     },cancel(){clearInterval(timer);}});},

@@ -55,6 +55,13 @@ for path in sorted(hardware.glob("devices/*/targets/target.json")):
             # The bottom bridge and paced settings are bound to the retained 093 acceptance report.
             profile.update(transport="watcher-bottom", usb={"usbVendorId":0x1a86, "usbProductId":0x55d2},
                            bauds=esp_programming_bauds + [2000000, 3000000], defaultBaud=3000000)
+        # E1001 与 Sticky 同为 ESP32-S3 / 32MB Flash，芯片 ID 和容量都分不开（APPLICA-41：E1001 固件曾烧进 Sticky）。
+        # 两块板的 USB 转串口芯片不同，用实测的 VID/PID 在连接前拦截错板，返回 transport.bridge_mismatch。
+        # 局限：USB 编号只代表串口芯片，不代表板子。E1002、Indicator 同为 CH340（0x7523），仍无法与 E1001 区分。
+        # 编号均来自真机：E1001 = CH340 1a86:7523，Sticky = 1a86:55d3（macOS system_profiler 实测）。
+        board_usb = {"reterminal-e1001": 0x7523, "reterminal-sticky": 0x55d3}
+        if board in board_usb:
+            profile["usb"] = {"usbVendorId": 0x1a86, "usbProductId": board_usb[board]}
     else:
         continue
     profiles.append(profile)
