@@ -21,6 +21,47 @@ fn header(data: &[u8], offset: usize, chip: u16) -> bool {
     data.get(offset..)
         .is_some_and(|b| b.len() >= 24 && b[0] == 0xe9 && b[12..14] == chip.to_le_bytes())
 }
+/// 校验 ESP 镜像段表和 checksum。截断文件往往还留着 0xE9 头，只看头会误放行。
+fn esp_image_complete(data: &[u8], chip: u16) -> bool {
+    if !header(data, 0, chip) {
+        return false;
+    }
+    let segments = data[1] as usize;
+    if !(1..=16).contains(&segments) {
+        return false;
+    }
+    let mut offset = 24usize;
+    let mut checksum = 0xefu8;
+    for _ in 0..segments {
+        if offset + 8 > data.len() {
+            return false;
+        }
+        let len = u32::from_le_bytes(data[offset + 4..offset + 8].try_into().unwrap()) as usize;
+        offset += 8;
+        if len > data.len().saturating_sub(offset) {
+            return false;
+        }
+        for byte in &data[offset..offset + len] {
+            checksum ^= *byte;
+        }
+        offset += len;
+    }
+    while offset % 16 != 15 {
+        if offset >= data.len() {
+            return false;
+        }
+        offset += 1;
+    }
+    if offset >= data.len() || data[offset] != checksum {
+        return false;
+    }
+    offset += 1;
+    // hash_appended=1 时尾部必须还有 32 字节 SHA-256，截断会在这里失败。
+    if data[23] == 1 && offset + 32 > data.len() {
+        return false;
+    }
+    true
+}
 // ESP-IDF extended header and esptool v5.7.0 cmds._verify_image_compatibility.
 fn revision_matches(data: &[u8], offset: usize, chip: u16, revision: Option<u32>) -> bool {
     let Some(rev) = revision else { return true };
@@ -137,7 +178,7 @@ pub(crate) fn validate(image: &[u8], p: &Plan) -> Result<()> {
     if need_factory && !factory(image, board.layout_bytes, &board, None) {
         return Err(error::IMAGE_FACTORY.failure().into());
     }
-    // 应用区不是 ESP 镜像时，写入后的 MD5 仍可能一致，主机会误报安装成功。
+    // 应用区必须是完整 ESP 镜像。截断文件头还在时，写入后 MD5 仍可能一致。
     if !need_factory && !segment_image_ok(image, p.address, board.chip_id, board.boot_offset) {
         return Err(error::IMAGE_FACTORY.failure().into());
     }
@@ -147,7 +188,7 @@ pub(crate) fn validate(image: &[u8], p: &Plan) -> Result<()> {
 /// 分段地址对应的内容检查。ota/phy/nvs 等数据段没有镜像头，保持放行。
 /// 0x10000 既可能是 Muse 分区表，也可能是厂测应用。
 fn segment_image_ok(data: &[u8], address: usize, chip: u16, boot_offset: usize) -> bool {
-    let image = header(data, 0, chip);
+    let image = esp_image_complete(data, chip);
     let table = data.len() >= 32 && data[0] == 0xaa && data[1] == 0x50;
     if address == boot_offset {
         return image;
@@ -286,18 +327,37 @@ mod tests {
         assert_eq!(chunks[0].flash_offset, 0x90000);
     }
 
+    /// 构造带 1 段数据和 checksum 的最小 ESP 镜像，供分段校验单测使用。
+    fn esp_image(chip: u16) -> Vec<u8> {
+        let payload = [0xa5u8; 16];
+        let mut data = vec![0u8; 24];
+        data[0] = 0xe9;
+        data[1] = 1;
+        data[12..14].copy_from_slice(&chip.to_le_bytes());
+        data.extend_from_slice(&0u32.to_le_bytes());
+        data.extend_from_slice(&(payload.len() as u32).to_le_bytes());
+        data.extend_from_slice(&payload);
+        let mut checksum = 0xefu8;
+        for byte in payload {
+            checksum ^= byte;
+        }
+        while data.len() % 16 != 15 {
+            data.push(0);
+        }
+        data.push(checksum);
+        data
+    }
+
     #[test]
     fn validate_skips_factory_layout_for_selected_ranges_at_zero() {
         // Muse @0 boot 段：非整包，不要求分区表，但仍须是合法 boot 镜像。
-        let mut data = vec![0u8; 4096];
-        data[0] = 0xe9;
-        data[12] = 9;
+        let data = esp_image(9);
         let sha = hex::encode(Sha256::digest(&data));
         let manifest = serde_json::json!({
             "version":1,"target":"esp-idf/reterminal-e1001","format":"esp32s3-factory-bin",
             "address":0,"sizeBytes":data.len(),"sha256":sha,"baud":115200,
             "writePolicy":"selected-ranges","erasePolicy":"touched-sectors",
-            "ranges":[{"offset":0,"length":4096}]
+            "ranges":[{"offset":0,"length": data.len()}]
         });
         let p = crate::plan::parse(&serde_json::to_vec(&manifest).unwrap()).unwrap();
         validate(&data, &p).expect("boot segment must not require factory layout");
@@ -360,10 +420,16 @@ mod tests {
             "image.factory_layout_mismatch"
         );
 
-        let mut app = vec![0u8; 4096];
-        app[0] = 0xe9;
-        app[12] = 9;
+        let app = esp_image(9);
         validate(&app, &plan_at(0x90000, &app, "selected-ranges")).unwrap();
+
+        // 截断后仍保留镜像头，必须拒绝，否则 MD5 对上会误报安装成功。
+        let truncated = app[..24].to_vec();
+        let err = validate(&truncated, &plan_at(0x90000, &truncated, "selected-ranges")).unwrap_err();
+        assert_eq!(
+            error::FlashError::classify(&err).code,
+            "image.factory_layout_mismatch"
+        );
 
         let mut table = vec![0u8; 4096];
         table[0] = 0xaa;
