@@ -21,12 +21,47 @@ export function hasFactoryLayout(bytes: Uint8Array, layoutBytes: number, chipId=
 }
 
 /**
+ * 校验 ESP 应用/引导镜像是否完整。
+ * 只看 0xE9 头不够：测试夹具会截断 Arduino bin，文件头还在，写入后 MD5 仍能对上。
+ * 这里按 esptool 规则走段表、XOR checksum，以及可选的尾部 SHA-256。
+ */
+export function espImageComplete(bytes: Uint8Array, chipId: number): boolean {
+  if (bytes.length < 24 || bytes[0] !== 0xe9 || (bytes[12] | (bytes[13] << 8)) !== chipId) {
+    return false;
+  }
+  const segments = bytes[1];
+  // ESP 镜像至少 1 段，上限与 esptool 一致。
+  if (segments < 1 || segments > 16) return false;
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  let offset = 24;
+  let checksum = 0xef;
+  for (let i = 0; i < segments; i++) {
+    if (offset + 8 > bytes.length) return false;
+    const length = view.getUint32(offset + 4, true);
+    offset += 8;
+    if (length > bytes.length - offset) return false;
+    for (let j = 0; j < length; j++) checksum ^= bytes[offset + j];
+    offset += length;
+  }
+  // checksum 落在 16 字节对齐块的最后一个字节。
+  while (offset % 16 !== 15) {
+    if (offset >= bytes.length) return false;
+    offset += 1;
+  }
+  if (offset >= bytes.length || bytes[offset] !== checksum) return false;
+  offset += 1;
+  // hash_appended=1 时，checksum 后面必须还有完整 SHA-256。
+  if (bytes[23] === 1 && offset + 32 > bytes.length) return false;
+  return true;
+}
+
+/**
  * 分段写入时，按芯片地址判断这一段是不是合法的 boot / 分区表 / 应用镜像。
  * ota、phy、nvs 等数据段没有镜像头，不能按应用镜像拒绝。
  * 0x10000 既可能是 Muse 分区表，也可能是厂测应用，两种头都接受。
  */
 export function segmentImageOk(bytes: Uint8Array, address: number, chipId: number, bootOffset: number): boolean {
-  const image = bytes.length >= 24 && bytes[0] === 0xe9 && (bytes[12] | (bytes[13] << 8)) === chipId;
+  const image = espImageComplete(bytes, chipId);
   const table = bytes.length >= 32 && bytes[0] === 0xaa && bytes[1] === 0x50;
   if (address === bootOffset) return image;
   if (address === 0x8000) return table;

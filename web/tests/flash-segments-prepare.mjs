@@ -27,13 +27,31 @@ function sha256Hex(bytes) {
   return createHash('sha256').update(bytes).digest('hex');
 }
 
-/** ESP 镜像头：首字节 0xE9，chip id 在偏移 12。E1001 / Indicator / XIAO 147 都是 S3（chip id 9）。 */
+/**
+ * 构造一份带段表和 checksum 的最小 ESP 镜像。
+ * 只填 0xE9 头已经不够：插件会拒绝截断或 checksum 对不上的文件。
+ */
 function espImage(size, chipId = 9) {
-  const bytes = new Uint8Array(size);
-  bytes[0] = 0xe9;
-  bytes[12] = chipId & 0xff;
-  bytes[13] = (chipId >> 8) & 0xff;
-  return bytes;
+  const payload = 16;
+  const bytes = [];
+  const header = new Uint8Array(24);
+  header[0] = 0xe9;
+  header[1] = 1;
+  header[12] = chipId & 0xff;
+  header[13] = (chipId >> 8) & 0xff;
+  bytes.push(...header);
+  const seg = new Uint8Array(8);
+  new DataView(seg.buffer).setUint32(4, payload, true);
+  bytes.push(...seg);
+  const data = new Uint8Array(payload);
+  data.fill(0xa5);
+  bytes.push(...data);
+  let checksum = 0xef;
+  for (const b of data) checksum ^= b;
+  while (bytes.length % 16 !== 15) bytes.push(0);
+  bytes.push(checksum);
+  while (bytes.length < size) bytes.push(0xff);
+  return Uint8Array.from(bytes);
 }
 
 /** 分区表魔数 AA 50。Muse 表在 0x10000，E100x 出厂表在 0x8000。 */
@@ -297,4 +315,36 @@ test('verifyArtifact：应用区 chip id 不匹配时拒绝', async () => {
     verifyArtifact(buildPlan(segmentManifest(E1001, 0x90000, wrongChip)), wrongChip),
     (err) => err?.code === 'image.factory_layout_mismatch',
   );
+});
+
+test('flashSegments：E1001 截断应用镜像在连口前拒绝', async () => {
+  // APPLICA-53：Arduino bin 被截断后仍保留 0xE9 头。只看头会写成功，MD5 也会对上。
+  const boot = espImage(4096);
+  const table = partitionTable();
+  const truncated = espImage(4096).slice(0, 40);
+  truncated[0] = 0xe9;
+  truncated[12] = 9;
+  let opened = false;
+  await assert.rejects(
+    () =>
+      flashSegments(
+        /** @type {any} */ ({
+          getInfo: () => ({usbVendorId: 0x1a86, usbProductId: 0x55d2}),
+          open: async () => {
+            opened = true;
+            throw new Error('open-should-not-run');
+          },
+        }),
+        {
+          target: E1001,
+          segments: [
+            {address: 0x0, data: boot},
+            {address: 0x8000, data: table},
+            {address: 0x90000, data: truncated},
+          ],
+        },
+      ),
+    (err) => err?.code === 'image.factory_layout_mismatch',
+  );
+  assert.equal(opened, false);
 });

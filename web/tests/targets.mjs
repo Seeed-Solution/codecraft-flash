@@ -5,8 +5,25 @@ import {device,BrowserWorker} from './fixtures/rom-fixture.mjs';
 globalThis.Worker=BrowserWorker;
 import {targets,buildPlan,parseDeployment,verifyArtifact,flash,verify,FlashError,describeTarget,targetProfile,validateValues} from '../dist/index.js';
 
+/** 写入一份带段表和 checksum 的最小 ESP 镜像，避免只填 0xE9 头被完整性校验拒绝。 */
+function writeEspImage(bytes, offset, chipId){
+  const payload=16;
+  const img=[];
+  const header=new Uint8Array(24);
+  header[0]=0xe9;header[1]=1;header[12]=chipId&0xff;header[13]=(chipId>>8)&0xff;
+  // 与旧夹具一致：max_chip_rev_full=65535，修订检查走区间而不是 max=0 的宽松路径。
+  header[17]=0xff;header[18]=0xff;
+  img.push(...header);
+  const seg=new Uint8Array(8);new DataView(seg.buffer).setUint32(4,payload,true);
+  img.push(...seg);
+  const data=new Uint8Array(payload);data.fill(0xa5);img.push(...data);
+  let checksum=0xef;for(const b of data)checksum^=b;
+  while(img.length%16!==15)img.push(0);
+  img.push(checksum);
+  bytes.set(img, offset);
+}
 const image=new Uint8Array(65536+96);
-image.fill(255);image[0]=image[65536]=233;image[12]=image[65536+12]=9;image[13]=image[65536+13]=0;
+image.fill(255);writeEspImage(image,0,9);writeEspImage(image,65536,9);
 const entry=new DataView(image.buffer,32768,32);
 entry.setUint16(0,0x50aa,true);entry.setUint8(2,0);entry.setUint32(4,65536,true);entry.setUint32(8,1048576,true);
 const hash=(algo,bytes)=>createHash(algo).update(bytes).digest('hex');
@@ -15,10 +32,11 @@ function manifest(profile){return {version:1,target:profile.id,format:profile.fo
   ...(profile.variants.length?{variant:profile.variants[0]}:{})};}
 function imageFor(profile){
   const bytes=image.slice();
-  bytes[0]=255;bytes[profile.bootOffset]=233;
-  for(const at of [profile.bootOffset,65536]){
-    bytes[at+12]=profile.chipId;bytes[at+13]=0;bytes.fill(0,at+14,at+17);
-  }
+  bytes.fill(255);
+  writeEspImage(bytes, profile.bootOffset, profile.chipId);
+  writeEspImage(bytes, 65536, profile.chipId);
+  const table=new DataView(bytes.buffer,32768,32);
+  table.setUint16(0,0x50aa,true);table.setUint8(2,0);table.setUint32(4,65536,true);table.setUint32(8,1048576,true);
   return bytes;
 }
 for(const profile of targets)test(profile.id+' simulated ROM write and verify',async()=>{
@@ -245,8 +263,8 @@ for(const profile of targets.filter(p=>p.id.startsWith('esp/') || p.id==='esp-id
 test(profile.id+' quick upgrade writes changed partitions, skips matches and preserves user state',async()=>{
   const bytes=Buffer.alloc(0x15000,0xff);
   const headers=Buffer.from(imageFor(profile));
-  headers.copy(bytes,profile.bootOffset,profile.bootOffset,profile.bootOffset+24);
-  headers.copy(bytes,0x10000,0x10000,0x10018);
+  headers.copy(bytes,profile.bootOffset,profile.bootOffset,profile.bootOffset+80);
+  headers.copy(bytes,0x10000,0x10000,0x10000+80);
   const table=0x8000;
   const entries=[[0,0,0x10000],[1,2,0x11000],[1,0x82,0x12000]];
   entries.forEach(([type,subtype,offset],i)=>{
