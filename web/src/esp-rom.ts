@@ -3,7 +3,7 @@ import {withOperationLog, type FlashLogEvent, type Diagnostic} from './log.js';
 import {buildPlan,withResolvedVariant,type Manifest} from './plan.js';
 import {espProfile} from './targets.js';
 import {matchesPort} from './transport.js';
-import {claim,openBusy,release} from './port.js';
+import {claim,isSerialDisconnect,openBusy,release} from './port.js';
 import {BrowserLink} from './serial-link.js';
 
 export interface FlashProgress {
@@ -128,6 +128,10 @@ export async function runCore<T>(port:SerialPort|undefined,request:Record<string
  // Rust 核心只能看到「打开失败」，看不到浏览器的异常类型；由绑定层记住是否是占口，
  // 收到 transport.open_failed 时再改成 transport.busy。
  let portBusy=false;
+ // JSPI 把串口异常收成 -1，Rust 只能报 transport.io / timeout。绑定层记住拔线，
+ // 结束时再改成 transport.disconnected，页面才能稳定提示「设备连接已断开」。
+ let portLost=false;
+ const lostRewrite=new Set(['transport.io','transport.timeout','transport.open_failed','chip.not_detected']);
  // 只有 Rust 成功收尾并确实保留了口（未发 close）时才保口；任何失败都走原来的关口逻辑。
  let succeeded=false;
  try{
@@ -153,11 +157,15 @@ export async function runCore<T>(port:SerialPort|undefined,request:Record<string
          return;
        }
        if(data.type === 'finish'){
-         if(data.failure) reject(new FlashError(
-           portBusy && data.failure.code==='transport.open_failed'
-             ? {...data.failure,code:'transport.busy',message:'Serial port is in use by another connection'}
-             : data.failure));
-         else {
+         if(data.failure) {
+           let failure=data.failure;
+           if(portBusy && failure.code==='transport.open_failed')
+             failure={...failure,code:'transport.busy',message:'Serial port is in use by another connection'};
+           // 占口优先：open 阶段的 NetworkError 仍是占用，不能改成掉线。
+           else if(portLost && lostRewrite.has(failure.code))
+             failure={...failure,code:'transport.disconnected',message:'Serial port disconnected'};
+           reject(new FlashError(failure));
+         } else {
            try { const parsed=JSON.parse(data.result);succeeded=true;resolve(parsed); }
            catch(cause) { reject(hostFailure('core.internal',stage,'Invalid Rust result',cause)); }
          }
@@ -169,6 +177,8 @@ export async function runCore<T>(port:SerialPort|undefined,request:Record<string
          w.postMessage({type:'reply',id:data.id,value:copy},copy?[copy.buffer]:[]);
        }).catch(cause=>{
          if(data.op==='open' && openBusy(cause))portBusy=true;
+         // 打开失败里的 NetworkError 继续走占用；读写阶段的掉线才记下来。
+         else if(data.op!=='open' && isSerialDisconnect(cause))portLost=true;
          w.postMessage({type:'reply',id:data.id,error:'Serial input/output failed'});
        });
      };
