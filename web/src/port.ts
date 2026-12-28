@@ -21,3 +21,23 @@ export function release(port: SerialPort) { owners.delete(port); }
 export function openBusy(cause: unknown): boolean {
   return cause instanceof DOMException && (cause.name === 'InvalidStateError' || cause.name === 'NetworkError');
 }
+
+/**
+ * 判断一次已打开串口上的读写失败是不是「设备已经掉线」。
+ *
+ * 拔 USB 后浏览器常见三种信号：
+ * - 读流结束，绑定层抛 `Serial port disconnected`
+ * - 读写抛 `NetworkError`（设备句柄已经失效）
+ * - `The device has been lost`
+ *
+ * `port.open()` 上的 `NetworkError` 仍按占用处理，不能算中途掉线：
+ * 选口后立刻打开失败，更常见的是别的程序占着口。
+ *
+ * @param cause 读/写/关口抛出的异常
+ * @returns true 表示应报 transport.disconnected
+ */
+export function isSerialDisconnect(cause: unknown): boolean {
+  if (cause instanceof DOMException && cause.name === 'NetworkError') return true;
+  if (!(cause instanceof Error)) return false;
+  return /Serial port disconnected|The device has been lost|device has been lost|\bdevice lost\b/i.test(cause.message);
+}

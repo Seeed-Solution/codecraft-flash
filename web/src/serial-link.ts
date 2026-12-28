@@ -1,5 +1,13 @@
 // One reader per open session. A timed-out call leaves its pending read for
 // the next call, so bytes received across deadline boundaries are preserved.
+import {isSerialDisconnect} from './port.js';
+
+/** 拔线后的读写失败统一收成这一句，页面现有映射靠它识别掉线。 */
+function disconnectError(cause?: unknown): Error {
+  return cause instanceof Error && cause.message === 'Serial port disconnected'
+    ? cause
+    : new Error('Serial port disconnected', {cause});
+}
 
 /**
  * 上一次操作成功后按 keepPortOpen 保留下来的口：当时的波特率，以及（仅旧版 Chrome 降级时）仍被锁住的 reader。
@@ -71,24 +79,36 @@ export class BrowserLink {
    case 'close': await this.close();return;
    case 'signals':await this.port.setSignals({dataTerminalReady:args[0],requestToSend:args[1]});return;
    case 'read':{
-     this.pending??=this.reader!.read();
+     // 拔线后 reader 可能已经没了；继续读会变成普通 IO 失败，页面就认不出掉线。
+     if(!this.reader)throw disconnectError();
+     this.pending??=this.reader.read();
      let timer:ReturnType<typeof setTimeout>|undefined;
      try{
        const result=await Promise.race([this.pending,new Promise<undefined>(r=>{timer=setTimeout(r,args[0]);})]);
        if(!result)return new Uint8Array();
-       this.pending=undefined;if(result.done)throw Error('Serial port disconnected');return result.value;
+       this.pending=undefined;if(result.done)throw disconnectError();return result.value;
+     }catch(cause){
+       if(isSerialDisconnect(cause))throw disconnectError(cause);
+       throw cause;
      }finally{clearTimeout(timer);}
    }
    case 'write':{
      const [frame,burst,gap,percent=100]=args as [Uint8Array<ArrayBuffer>,number,number,number?];
      const step=burst||frame.length;
-     for(let pos=0;pos<frame.length;pos+=step){
-       const part=frame.subarray(pos,pos+step),writer=this.port.writable!.getWriter();
-       try{await writer.write(part);if(burst || this.drainWrites)await writer.close();}finally{writer.releaseLock();}
-       if(burst){
-         const until=performance.now()+part.length*10000/this.rate*percent/100+gap;
-         while(performance.now()<until){/* measured CH342F inter-burst interval */}
+     if(!this.port.writable)throw disconnectError();
+     try{
+       for(let pos=0;pos<frame.length;pos+=step){
+         const part=frame.subarray(pos,pos+step),writer=this.port.writable.getWriter();
+         try{await writer.write(part);if(burst || this.drainWrites)await writer.close();}finally{writer.releaseLock();}
+         if(burst){
+           const until=performance.now()+part.length*10000/this.rate*percent/100+gap;
+           while(performance.now()<until){/* measured CH342F inter-burst interval */}
+         }
        }
+     }catch(cause){
+       // 写入中途拔线时 Chrome 常抛 NetworkError，不能再交给上层收成 transport.io。
+       if(isSerialDisconnect(cause))throw disconnectError(cause);
+       throw cause;
      }
      return;
    }

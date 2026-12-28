@@ -100,3 +100,34 @@ test('losing the device after it was detected stays a serial timeout, not chip.n
     return true;
   });
 });
+
+/** 写入阶段拔线：页面要靠稳定掉线码，不能再看到通用 transport.io。 */
+async function expectWriteDisconnect(cause){
+  const fake=device(profile,32,false,'',profile,300,op=>{
+    if(op===0x11)throw cause;
+  });
+  const logs=[];
+  await assert.rejects(flash(fake.port,{...manifest,maxRetries:0},image,{onLog:e=>logs.push(e)}),e=>{
+    assert.ok(e instanceof FlashError);
+    assert.equal(e.code,'transport.disconnected');
+    assert.equal(e.stage,'write');
+    assert.equal(e.message,'Serial port disconnected');
+    return true;
+  });
+  assert.equal(logs.at(-1).failureCode,'transport.disconnected');
+}
+
+test('write disconnect via Serial port disconnected reports transport.disconnected',async()=>{
+  await expectWriteDisconnect(new Error('Serial port disconnected'));
+});
+
+test('write disconnect via NetworkError reports transport.disconnected',async()=>{
+  await expectWriteDisconnect(new DOMException('The device has been lost.','NetworkError'));
+});
+
+test('generic write IO stays transport.io and is not rewritten as disconnect',async()=>{
+  const fake=device(profile,32,false,'',profile,300,op=>{
+    if(op===0x11)throw new Error('private transport detail');
+  });
+  await expectFailure(fake.port,'transport.io','write',{maxRetries:0});
+});
